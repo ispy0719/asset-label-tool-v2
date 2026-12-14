@@ -1,0 +1,39 @@
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Microsoft YaHei, sans-serif","fontSize":"15px","primaryColor":"#edf3f9","primaryTextColor":"#1c2430","primaryBorderColor":"#2f6f8f","lineColor":"#64748b","secondaryColor":"#f6f8fa","tertiaryColor":"#ffffff"},"flowchart":{"htmlLabels":false,"curve":"basis","nodeSpacing":22,"rankSpacing":38,"padding":12,"useMaxWidth":true}}}%%
+flowchart LR
+    subgraph OLD["v1.0.3 基线"]
+        direction TB
+        O1["单一资产表结构"]
+        O2["固定筛选字段"]
+        O3["固定 60×40mm 标签"]
+        O4["人工核对排版与打印结果"]
+    end
+
+    subgraph DRV["升级驱动"]
+        direction TB
+        D1["数据来源多样化"]
+        D2["筛选规则频繁变化"]
+        D3["标签规格与科室场景扩展"]
+        D4["批量错打、漏打与返工风险"]
+    end
+
+    subgraph V2["v2 版能力体系"]
+        direction TB
+        V1["任意格式导入与校验"]
+        V2["后台配置、前端动态筛选"]
+        V3["尺寸→模板→预览→打印联动"]
+        V4["全量审核与打印准入"]
+        V5["性能收敛与自动化自检"]
+    end
+
+    O1 --> D1 --> V1
+    O2 --> D2 --> V2
+    O3 --> D3 --> V3
+    O4 --> D4 --> V4
+    D4 --> V5
+
+    classDef old fill:#f4f6f8,stroke:#94a3b8,color:#475569
+    classDef driver fill:#fff7ed,stroke:#c2410c,color:#7c2d12
+    classDef new fill:#eaf3f8,stroke:#1f3a5f,color:#17324d,stroke-width:1.4px
+    class O1,O2,O3,O4 old
+    class D1,D2,D3,D4 driver
+    class V1,V2,V3,V4,V5 new

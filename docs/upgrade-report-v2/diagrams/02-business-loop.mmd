@@ -1,0 +1,35 @@
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Microsoft YaHei, sans-serif","fontSize":"15px","primaryColor":"#edf3f9","primaryTextColor":"#1c2430","primaryBorderColor":"#2f6f8f","lineColor":"#64748b","secondaryColor":"#f6f8fa","tertiaryColor":"#ffffff"},"flowchart":{"htmlLabels":false,"curve":"basis","nodeSpacing":22,"rankSpacing":26,"padding":11,"useMaxWidth":true}}}%%
+flowchart TB
+    subgraph S1["1 · 数据接入"]
+        direction LR
+        A1["上传<br/>Excel / CSV"] --> A2["解析表头与<br/>字段元数据"]
+        A2 --> A3["导入校验<br/>空值 / 类型 / 行号"]
+        A3 --> A4["字段候选池<br/>与质量报告"]
+    end
+
+    subgraph S2["2 · 配置与模板"]
+        direction LR
+        B1["后台配置字段<br/>显示名 / 控件 / 排序"] --> B2["前端动态筛选<br/>实时过滤与勾选"]
+        B2 --> C1["选择尺寸模板<br/>编辑字段 / 二维码 / Logo"]
+        C1 --> C2["实时预览<br/>并保存模板"]
+    end
+
+    subgraph S3["3 · 审核与交付"]
+        direction LR
+        D1["标签样式<br/>全量审核"] --> D2{"是否<br/>全部通过"}
+        D2 -- "否" --> D3["问题标签列表<br/>逐张编辑并重新审核"]
+        D3 --> D1
+        D2 -- "是" --> E1["生成打印任务快照<br/>仅打印通过项"]
+        E1 --> E2["PDF / PNG / 标签机<br/>未通过项另存 Excel"]
+    end
+
+    S1 --> S2 --> S3
+
+    classDef data fill:#f5f7fa,stroke:#7c8da3,color:#334155
+    classDef config fill:#edf5fa,stroke:#2f6f8f,color:#17324d
+    classDef gate fill:#fff4df,stroke:#b45309,color:#78350f
+    classDef ok fill:#ecfdf3,stroke:#15803d,color:#14532d
+    class A1,A2,A3,A4 data
+    class B1,B2,C1,C2 config
+    class D1,D2,D3 gate
+    class E1,E2 ok

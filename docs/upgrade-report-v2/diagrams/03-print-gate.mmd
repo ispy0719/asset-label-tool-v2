@@ -1,0 +1,33 @@
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Microsoft YaHei, sans-serif","fontSize":"15px","primaryColor":"#edf3f9","primaryTextColor":"#1c2430","primaryBorderColor":"#2f6f8f","lineColor":"#64748b","secondaryColor":"#f6f8fa","tertiaryColor":"#ffffff"},"flowchart":{"htmlLabels":false,"curve":"basis","nodeSpacing":24,"rankSpacing":26,"padding":11,"useMaxWidth":true}}}%%
+flowchart TB
+    subgraph S1["1 · 前置准入"]
+        direction LR
+        P1["点击打印<br/>选中 / 全部"] --> G1{"模板已保存且<br/>全量审核完成？"}
+        G1 -- "否" --> X1["阻断并提示"]
+        G1 -- "是" --> G2{"审核通过或<br/>修改后通过？"}
+        G2 -- "否" --> X2["提示未通过数量<br/>未通过项另存原表格式 Excel"]
+    end
+
+    subgraph S2["2 · 逐标签检查"]
+        direction LR
+        G3{"已绑定<br/>唯一主键？"} -- "否" --> X3["阻断该标签"]
+        G3 -- "是" --> G4{"二维码内容<br/>全部可解码？"}
+        G4 -- "否" --> X4["中止整批"]
+        G4 -- "是" --> P10["生成打印任务快照<br/>仅容纳通过项"]
+    end
+
+    subgraph S3["3 · 输出与留痕"]
+        direction LR
+        E2["输出 PDF / PNG / 标签打印机<br/>未通过项文件名：原文件名 + 标签未审核通过"] --> E3["导出失败仅记日志<br/>不回滚已成功打印"]
+    end
+
+    S1 --> S2 --> S3
+
+    classDef start fill:#edf5fa,stroke:#2f6f8f,color:#17324d
+    classDef decision fill:#fff4df,stroke:#b45309,color:#78350f
+    classDef stop fill:#fef2f2,stroke:#b91c1c,color:#7f1d1d
+    classDef ok fill:#ecfdf3,stroke:#15803d,color:#14532d
+    class P1,P10 start
+    class G1,G2,G3,G4 decision
+    class X1,X2,X3,X4 stop
+    class E2,E3 ok

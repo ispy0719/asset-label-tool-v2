@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>固定资产标签打印工具 v2 版升级依据说明</title>
+  <style>
+    @page { size: A4; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #e8eef4; color: #172433; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-size: 10.2pt; line-height: 1.55; }
+    .page { width: 210mm; height: 296.6mm; margin: 0 auto; background: #fff; position: relative; overflow: hidden; page-break-after: always; break-after: page; padding: 12.5mm 14mm 10mm; }
+    .page:last-child { page-break-after: auto; break-after: auto; }
+    .page-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.2px solid #c9d8e4; padding-bottom: 2mm; margin-bottom: 4.6mm; color: #4a637a; font-size: 8.2pt; }
+    .page-header strong { color: #1f3a5f; font-weight: 700; }
+    .page-footer { position: absolute; left: 14mm; right: 14mm; bottom: 5.4mm; border-top: 1px solid #d7e1ea; padding-top: 1.8mm; display: flex; justify-content: space-between; color: #72859a; font-size: 7.6pt; }
+    .page-no::after { content: attr(data-page); font-weight: 700; color: #1f3a5f; }
+    h1, h2, h3, p { margin-top: 0; }
+    .page-title { margin: 0 0 2.4mm; font-size: 19pt; line-height: 1.25; color: #1f3a5f; letter-spacing: 0; }
+    .page-kicker { margin: 0 0 1.6mm; color: #2f6f8f; font-size: 8.8pt; font-weight: 700; }
+    .page-lead { margin: 0 0 4.5mm; color: #40566b; font-size: 10.2pt; line-height: 1.62; }
+    .small { font-size: 8.6pt; color: #5f7285; }
+    .muted { color: #64788b; }
+    .section-card { background: #f7fafc; border: 1px solid #d6e1eb; border-radius: 6px; padding: 4.2mm 4.6mm; }
+    .callout { background: #edf5fa; border-left: 3.5px solid #2f6f8f; border-radius: 4px; padding: 3.5mm 4.2mm; color: #213f59; }
+    .callout.amber { background: #fff7ed; border-left-color: #b45309; color: #713f12; }
+    .callout.green { background: #effaf4; border-left-color: #166a4d; color: #164b38; }
+    .callout b { color: inherit; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4.2mm; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.4mm; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2.4mm; }
+    .label-chip { display: inline-block; padding: 0.5mm 2.1mm; border-radius: 999px; background: #e8f1f7; color: #1f5c7d; font-size: 7.8pt; font-weight: 700; }
+    .cover { padding: 15mm 15mm 11mm; }
+    .cover-top { height: 4mm; background: linear-gradient(90deg, #1f3a5f 0%, #2f6f8f 64%, #b45309 64%, #b45309 100%); border-radius: 2px; margin-bottom: 15mm; }
+    .cover-kicker { color: #2f6f8f; font-size: 10pt; font-weight: 700; margin-bottom: 4mm; }
+    .cover h1 { margin: 0 0 5mm; color: #17324d; font-size: 29pt; line-height: 1.28; font-weight: 800; letter-spacing: 0; }
+    .cover h1 span { display: block; color: #2f6f8f; font-size: 21pt; margin-top: 1.5mm; }
+    .cover-subtitle { margin: 0 0 10mm; color: #43596d; font-size: 12.2pt; line-height: 1.65; max-width: 160mm; }
+    .cover-rule { height: 1px; background: #cfdbe6; margin: 0 0 8mm; }
+    .decision-panel { background: #f4f8fb; border: 1px solid #cfdde8; border-radius: 7px; padding: 5mm; }
+    .decision-panel .label { color: #2f6f8f; font-size: 8.5pt; font-weight: 800; margin-bottom: 2mm; }
+    .decision-panel p { margin: 0; color: #20374d; font-size: 10.6pt; line-height: 1.7; }
+    .meta-panel { border-top: 3px solid #1f3a5f; background: #fff; border-right: 1px solid #d7e1ea; border-bottom: 1px solid #d7e1ea; border-left: 1px solid #d7e1ea; border-radius: 0 0 5px 5px; padding: 5mm 5mm 4mm; }
+    .meta-row { display: flex; justify-content: space-between; gap: 4mm; padding: 2.2mm 0; border-bottom: 1px dashed #d9e3eb; font-size: 9pt; }
+    .meta-row:last-child { border-bottom: 0; }
+    .meta-row dt { color: #6a7e91; }
+    .meta-row dd { margin: 0; color: #1c3144; text-align: right; font-weight: 700; }
+    .stat-grid { margin-top: 9mm; }
+    .stat-card { border: 1px solid #d2dfe9; border-top: 3px solid #2f6f8f; border-radius: 5px; padding: 4mm 3.5mm 3.5mm; background: #fff; }
+    .stat-card .num { color: #17324d; font-size: 21pt; font-weight: 800; line-height: 1.1; }
+    .stat-card .name { margin-top: 1.5mm; color: #2f6f8f; font-size: 8.5pt; font-weight: 700; }
+    .stat-card .desc { margin-top: 1mm; color: #6b7e90; font-size: 7.8pt; line-height: 1.45; }
+    .cover-note { margin-top: 6.5mm; padding: 3.6mm 4mm; background: #fff8ed; border: 1px solid #f0d5ad; border-radius: 5px; color: #6d4215; font-size: 8.6pt; line-height: 1.6; }
+    .cover-foot { margin-top: 7mm; display: flex; justify-content: space-between; align-items: flex-end; color: #60758a; font-size: 8.5pt; }
+    .cover-foot strong { color: #1f3a5f; font-size: 9.5pt; }
+    .rule-list { margin: 0; padding: 0; list-style: none; }
+    .rule-list li { position: relative; padding: 0 0 0 4.4mm; margin: 0 0 2.6mm; color: #344b60; font-size: 9.5pt; line-height: 1.55; }
+    .rule-list li:last-child { margin-bottom: 0; }
+    .rule-list li::before { content: ""; position: absolute; left: 0; top: 2.1mm; width: 1.7mm; height: 1.7mm; border-radius: 50%; background: #2f6f8f; }
+    .panel-title { margin: 0 0 3mm; color: #1f3a5f; font-size: 12pt; }
+    .panel-sub { margin: -2mm 0 3.2mm; color: #6a7e91; font-size: 8.4pt; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { border: 1px solid #d5e0e9; padding: 2.4mm 2.5mm; vertical-align: top; text-align: left; word-break: break-word; }
+    th { background: #1f3a5f; color: #fff; font-size: 8.6pt; font-weight: 700; }
+    td { font-size: 8.35pt; line-height: 1.5; color: #293f54; }
+    tbody tr:nth-child(even) td { background: #f7fafc; }
+    td strong { color: #17324d; }
+    .tag-good { display: inline-block; color: #166a4d; background: #e8f7ef; border: 1px solid #b8e2cb; border-radius: 4px; padding: 0.3mm 1.6mm; font-weight: 700; white-space: nowrap; }
+    .tag-warn { display: inline-block; color: #9a4b07; background: #fff4e4; border: 1px solid #f1cf9e; border-radius: 4px; padding: 0.3mm 1.6mm; font-weight: 700; white-space: nowrap; }
+    .figure-box { border: 1px solid #d5e1eb; background: #fff; border-radius: 5px; padding: 2.5mm; }
+    .figure-box img { display: block; width: 100%; height: auto; }
+    .figure-caption { margin: 2mm 0 0; color: #6a7e91; font-size: 8pt; text-align: center; }
+    .pillar { background: #f6f9fc; border: 1px solid #d5e1eb; border-top: 2.5px solid #2f6f8f; border-radius: 5px; padding: 2.8mm 2.5mm; }
+    .pillar b { display: block; color: #1f3a5f; font-size: 8.5pt; margin-bottom: 1.4mm; line-height: 1.35; }
+    .pillar span { display: block; color: #576c80; font-size: 7.6pt; line-height: 1.5; }
+    .gate-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin-top: 3mm; }
+    .gate-item { padding: 3mm 3.2mm; background: #f5f9fc; border: 1px solid #d4e0ea; border-radius: 5px; }
+    .gate-item b { display: block; color: #1f3a5f; font-size: 8.8pt; margin-bottom: 1mm; }
+    .gate-item span { color: #546a7e; font-size: 7.9pt; line-height: 1.5; }
+    .arch-card { background: #f7fafc; border: 1px solid #d5e0e9; border-radius: 5px; padding: 3.4mm 3.5mm; }
+    .arch-card .step { color: #2f6f8f; font-size: 7.6pt; font-weight: 800; margin-bottom: 1mm; }
+    .arch-card b { display: block; color: #1f3a5f; font-size: 9.2pt; margin-bottom: 1.2mm; }
+    .arch-card span { color: #536a7f; font-size: 7.9pt; line-height: 1.52; }
+    .metric-box { display: flex; align-items: center; gap: 3.2mm; background: #edf5fa; border: 1px solid #ccdce8; border-radius: 5px; padding: 3mm 3.5mm; }
+    .metric-box .num { color: #1f3a5f; font-size: 18pt; font-weight: 800; line-height: 1; }
+    .metric-box .txt b { display: block; color: #31516b; font-size: 8.7pt; }
+    .metric-box .txt span { color: #63788c; font-size: 7.6pt; }
+    .timeline { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2mm; margin: 2mm 0 4mm; }
+    .timeline-item { position: relative; padding-top: 6mm; }
+    .timeline-item::before { content: ""; position: absolute; left: 0; right: -2mm; top: 2.8mm; height: 1.8px; background: #c8d9e5; }
+    .timeline-item:last-child::before { right: 0; }
+    .timeline-item::after { content: ""; position: absolute; left: 0; top: 1.1mm; width: 2.6mm; height: 2.6mm; border-radius: 50%; background: #2f6f8f; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #2f6f8f; }
+    .timeline-item b { display: block; color: #1f3a5f; font-size: 7.8pt; }
+    .timeline-item span { display: block; color: #63788c; font-size: 7pt; line-height: 1.4; margin-top: 0.6mm; }
+    .conclusion-list { margin: 0; padding: 0; list-style: none; counter-reset: conclusion; }
+    .conclusion-list li { position: relative; padding: 3.2mm 3.5mm 3.2mm 12mm; margin-bottom: 2.8mm; background: #f5f9fc; border: 1px solid #d2dfe9; border-radius: 5px; color: #284056; font-size: 9.2pt; line-height: 1.55; }
+    .conclusion-list li::before { counter-increment: conclusion; content: counter(conclusion); position: absolute; left: 3.4mm; top: 3.1mm; width: 6mm; height: 6mm; border-radius: 50%; background: #1f3a5f; color: #fff; font-size: 8.5pt; font-weight: 800; text-align: center; line-height: 6mm; }
+    .signoff { margin-top: 5mm; padding: 4mm 4.5mm; background: #f8fafc; border: 1px solid #d5e0e9; border-radius: 5px; display: flex; justify-content: space-between; gap: 4mm; color: #526a80; font-size: 8.4pt; }
+    .signoff strong { color: #1f3a5f; }
+    @media screen { body { padding: 16px 0 32px; } .page { box-shadow: 0 8px 28px rgba(32, 54, 76, 0.12); margin-bottom: 18px; } }
+    @media print { body { background: #fff; } .page { margin: 0; box-shadow: none; } }
+  </style>
+</head>
+<body>
+<main>
+  <section class="page cover">
+    <div class="cover-top"></div>
+    <div class="cover-kicker">上海市黄浦区香山中医院 · 信息科</div>
+    <h1>固定资产标签打印工具<span>v2 版升级依据说明</span></h1>
+    <p class="cover-subtitle">从固定场景工具升级为配置驱动、质量可控、可审计的标签生产系统</p>
+    <div class="cover-rule"></div>
+    <div class="grid-2">
+      <div class="decision-panel">
+        <div class="label">核心判断</div>
+        <p>本次升级不是界面改版，而是一次由<strong>数据接入边界、业务配置方式、打印质量风险</strong>共同触发的结构性升级。原有固定筛选、固定尺寸和人工核对方式，已经无法覆盖任意格式资产表与大规模批量打印的实际要求。</p>
+      </div>
+      <div class="meta-panel">
+        <div class="meta-row"><dt>汇报事项</dt><dd>v2 版升级依据与上线建议</dd></div>
+        <div class="meta-row"><dt>基线版本</dt><dd>v1.0.3（提交 4fc77aa）</dd></div>
+        <div class="meta-row"><dt>升级成果</dt><dd>v2 版（提交 8e48f8f）</dd></div>
+        <div class="meta-row"><dt>代码对比区间</dt><dd>120 个文件发生变更</dd></div>
+        <div class="meta-row"><dt>汇报日期</dt><dd>2026 年 12 月 15 日</dd></div>
+      </div>
+    </div>
+    <div class="stat-grid grid-4">
+      <div class="stat-card"><div class="num">120</div><div class="name">变更文件</div><div class="desc">代码、文档与测试文件</div></div>
+      <div class="stat-card"><div class="num">35,699</div><div class="name">新增代码行</div><div class="desc">配套删除 545 行</div></div>
+      <div class="stat-card"><div class="num">39</div><div class="name">测试文件</div><div class="desc">覆盖配置、渲染、审核与打印</div></div>
+      <div class="stat-card"><div class="num">484</div><div class="name">测试函数</div><div class="desc">形成可复现的工程证据</div></div>
+    </div>
+    <div class="cover-note"><strong>版本口径：</strong>对外统一称“v2 版”；软件内部版本号保持 1.0.3，不编造新内部号。原 v1.0.3 仓库及发布产物独立保留，新版本进入独立仓库，确保可回退、可对照、可审计。</div>
+    <div class="cover-foot"><div>汇报结构：升级背景 → 决策依据 → 业务闭环 → 打印门禁 → 工程验证 → 发布建议</div><div><strong>上海市黄浦区香山中医院 信息科</strong><br>2026 年 12 月</div></div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="01"></span></div>
+  </section>
+
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 背景与基线</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">01 / 升级背景</div>
+    <h2 class="page-title">一、升级背景与基线边界</h2>
+    <p class="page-lead">v1.0.3 在原有固定资产表、固定 60×40mm 标签和固定筛选条件下可以稳定使用；但业务已经扩展到“任意格式资产表、多尺寸标签、可编辑模板、批量打印可审核”，原有设计前提发生了根本变化。</p>
+    <div class="grid-2" style="margin-bottom:4.2mm;">
+      <div class="section-card">
+        <h3 class="panel-title">v1.0.3 的适用前提</h3>
+        <p class="panel-sub">能力边界清晰，但扩展空间有限</p>
+        <ul class="rule-list">
+          <li><strong>单一资产表结构：</strong>筛选字段与导入模板按既有表头编写，新列不会自动成为可配置筛选条件。</li>
+          <li><strong>固定筛选栏：</strong>归属、管理部门、使用部门等字段写死在页面，字段顺序、显示名、控件类型难以按科室调整。</li>
+          <li><strong>固定标签规格：</strong>默认按 60×40mm 标签组织内容和打印参数，缺少统一的多尺寸模板与版式管理。</li>
+          <li><strong>人工核对结果：</strong>批量打印前主要依靠人工检查溢出、遮挡、空编号和二维码问题，风险依赖操作经验。</li>
+        </ul>
+      </div>
+      <div class="section-card">
+        <h3 class="panel-title">真实业务场景已经变化</h3>
+        <p class="panel-sub">升级驱动来自一线使用，而不是为改版而改版</p>
+        <ul class="rule-list">
+          <li><strong>表格格式不统一：</strong>不同科室、不同批次的资产表字段不同，需要上传后自动解析表头并进入字段候选池。</li>
+          <li><strong>导入质量需要前置：</strong>原始样例中 1,254 台资产存在大量空值、类型异常等数据问题，已跳过 362 行无效数据，必须让人工看到问题行号和原始值。</li>
+          <li><strong>标签场景持续扩展：</strong>需要 60×40、70×50、80×50、100×60、A4 多联及自定义宽高，并按科室或资产类型绑定模板。</li>
+          <li><strong>批量打印必须可控：</strong>应只打印审核通过或人工修改确认后的标签，未通过标签需单独留痕，防止漏打和误打。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout" style="margin-bottom:4mm;">
+      <strong>升级触发链：</strong>数据表结构不固定 → 固定筛选字段失效 → 标签尺寸与样式扩展 → 预览和打印需要同源 → 批量打印需要全量审核和质量门禁。问题已从“界面不灵活”上升为“数据、模板、审核、打印”四层协同问题。
+    </div>
+    <div class="grid-3">
+      <div class="pillar"><b>为什么不是简单打补丁</b><span>如果只增加几个筛选框，仍无法解决表头动态解析、配置持久化、模板版本和打印校验之间的联动。</span></div>
+      <div class="pillar"><b>为什么需要统一模板</b><span>尺寸、字段样式、二维码、Logo、抬头和打印参数必须作为同一份配置进入渲染链路，才能保证预览与打印一致。</span></div>
+      <div class="pillar"><b>为什么需要打印门禁</b><span>标签一旦批量打印就形成实物成本，必须把全量审核、问题修订和唯一主键校验放到打印之前。</span></div>
+    </div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="02"></span></div>
+  </section>
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 决策依据</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">02 / 决策依据</div>
+    <h2 class="page-title">二、升级决策依据总表</h2>
+    <p class="page-lead">从六个维度对比后可以看到，v2 版解决的是业务边界、系统架构、生产流程和风险控制问题，而不是单一页面样式调整。</p>
+    <table>
+      <colgroup><col style="width:14%"><col style="width:28%"><col style="width:36%"><col style="width:22%"></colgroup>
+      <thead>
+        <tr><th>评估维度</th><th>v1.0.3 基线限制</th><th>v2 版交付能力</th><th>升级判定</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>数据接入</strong></td>
+          <td>面向固定表头，新增列需要改代码；导入异常与原始行号缺少统一展示和导出。</td>
+          <td>支持任意格式 Excel / CSV，自动解析表头、跳过行和工作表；导入校验空值、数据类型与行号，支持问题数据查看、导出和保留原表行号。</td>
+          <td><span class="tag-warn">结构性升级</span><br>数据入口从“固定模板”变为“字段候选池”。</td>
+        </tr>
+        <tr>
+          <td><strong>筛选配置</strong></td>
+          <td>筛选字段、顺序和控件写死在界面中，难以适配不同科室和不同表格。</td>
+          <td>后台可配置字段显示/隐藏、显示名、控件类型、排序、默认值、是否必填、模糊搜索和拼音首字母；旧固定筛选迁移为默认配置。</td>
+          <td><span class="tag-warn">结构性升级</span><br>形成“字段元数据 → 配置 → 动态渲染 → 数据过滤”闭环。</td>
+        </tr>
+        <tr>
+          <td><strong>标签规格与版式</strong></td>
+          <td>固定 60×40mm，字段位置、字号和二维码参数难以按场景复用。</td>
+          <td>支持 60×40、70×50、80×50、100×60、A4 多联和自定义宽高、边距、DPI、横纵向；模板保存字段、字体、字号、颜色、换行、二维码、Logo、抬头等参数。</td>
+          <td><span class="tag-warn">结构性升级</span><br>尺寸、模板和版式进入统一配置体系。</td>
+        </tr>
+        <tr>
+          <td><strong>预览与打印一致性</strong></td>
+          <td>预览与打印容易各自维护排版逻辑，存在“屏幕看着对、打印有偏差”的风险。</td>
+          <td>预览、PDF、PNG 和标签机共用同一套 LabelRenderer；打印任务生成快照，避免预览后模板变化导致输出不一致。</td>
+          <td><span class="tag-warn">架构级改造</span><br>建立同源渲染与打印快照。</td>
+        </tr>
+        <tr>
+          <td><strong>质量与打印准入</strong></td>
+          <td>批量打印前以人工核对为主，对溢出、遮挡、空编号、二维码错误缺少强制拦截。</td>
+          <td>新增“标签样式全量审核”按钮；模板未保存不可审核；审核溢出、文字遮挡、Logo 遮挡、主键缺失和二维码问题；仅允许通过或修改后通过的标签打印。</td>
+          <td><span class="tag-warn">风险控制升级</span><br>由人工经验控制转为系统门禁。</td>
+        </tr>
+        <tr>
+          <td><strong>二维码与主键</strong></td>
+          <td>二维码内容与标签字段固定绑定，缺少唯一主键校验和外部 App 扫码关联能力。</td>
+          <td>二维码内容可自由增删，扫码预览可核对；二维码使用 Excel 原始数据，不写入手工编辑后的标签文本；支持主键唯一性审核，中文主键自动生成不重复数字/字母映射并保留对应关系。</td>
+          <td><span class="tag-warn">业务能力升级</span><br>满足移动端扫码找资产、绑定照片的扩展场景。</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:4mm;">
+      <strong>判定结论：</strong>六项依据中，数据接入、筛选配置、模板版式、同源渲染、打印门禁均涉及系统结构和业务闭环。若仅做表面修改，将出现配置不可复用、预览与打印不一致、问题标签漏打等更高风险。因此，升级为 v2 版具备充分必要性。
+    </div>
+    <p class="small" style="margin:3mm 0 0;">证据口径：Git 对比区间 <strong>4fc77aa..8e48f8f</strong>；实现说明见项目 <strong>docs/动态筛选配置实现说明.md</strong> 与 <strong>docs/标签尺寸模板与预览打印实现说明.md</strong>。</p>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="03"></span></div>
+  </section>
+
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 能力演进</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">03 / 能力演进</div>
+    <h2 class="page-title">三、能力演进逻辑：为什么必须整体升级</h2>
+    <p class="page-lead">下图把 v1.0.3 能力边界、真实升级驱动和 v2 版能力体系放在同一条演进链上，说明每项升级都有明确业务来源。</p>
+    <div class="figure-box">
+      <img src="../diagrams/01-capability-evolution.svg" alt="图 1：固定资产标签打印工具能力演进图">
+      <p class="figure-caption">图 1　能力演进图：v1.0.3 固定场景 → 升级驱动 → v2 版能力体系（Mermaid CLI 12.2.0 矢量绘制）</p>
+    </div>
+    <div class="grid-5" style="margin-top:4.2mm;">
+      <div class="pillar"><b>任意格式接入</b><span>Excel / CSV 表头解析、字段候选池、导入校验和问题数据留痕。</span></div>
+      <div class="pillar"><b>配置驱动筛选</b><span>后台定义字段与控件，前端按配置动态渲染，旧筛选平滑迁移。</span></div>
+      <div class="pillar"><b>模板化标签</b><span>尺寸、版式、字体、二维码、Logo、抬头统一进入模板配置。</span></div>
+      <div class="pillar"><b>同源预览打印</b><span>同一渲染器驱动预览、PDF、PNG 和标签机输出，杜绝两套版式。</span></div>
+      <div class="pillar"><b>质量准入控制</b><span>全量审核、主键校验、二维码校验和问题标签清单形成打印门禁。</span></div>
+    </div>
+    <div class="callout green" style="margin-top:3.8mm;">
+      <strong>演进特征：</strong>新能力不是互相独立的“功能叠加”，而是围绕同一批资产数据形成前后衔接的生产链路。任一环节仍停留在写死或人工确认，都会削弱后续环节的可靠性。
+    </div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="04"></span></div>
+  </section>
+
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 业务闭环</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">04 / 业务闭环</div>
+    <h2 class="page-title">四、端到端业务闭环：配置如何驱动业务</h2>
+    <p class="page-lead">v2 版把“上传数据、配置筛选、编辑模板、全量审核、打印交付”串成一条可验证闭环，使用者不再需要在多个写死页面之间手工补位。</p>
+    <div class="figure-box">
+      <img src="../diagrams/02-business-loop.svg" alt="图 2：固定资产标签打印工具端到端业务闭环图">
+      <p class="figure-caption">图 2　业务闭环图：从数据接入到审核交付的完整处理路径（Mermaid CLI 12.2.0 矢量绘制）</p>
+    </div>
+    <div class="grid-3" style="margin-top:4.2mm;">
+      <div class="gate-item"><b>阶段一：数据可信</b><span>上传后先解析表头与字段元数据，再执行空值、类型和行号校验；问题数据可查看、可导出，合格数据进入后续配置。</span></div>
+      <div class="gate-item"><b>阶段二：配置可复用</b><span>筛选字段由后台配置驱动；标签尺寸绑定模板，模板内可编辑字段、样式、二维码、Logo 和抬头，并实时预览。</span></div>
+      <div class="gate-item"><b>阶段三：交付可控制</b><span>先做标签样式全量审核，再生成打印任务快照；只打印审核通过或修改后通过的标签，未通过项另存原表格式 Excel。</span></div>
+    </div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="05"></span></div>
+  </section>
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 打印门禁</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">05 / 打印准入门禁</div>
+    <h2 class="page-title">五、打印准入门禁：从人工核对转为系统控制</h2>
+    <p class="page-lead">标签打印会直接形成实物成本。v2 版将模板保存、全量审核、唯一主键、二维码解码和任务快照串成强制门禁，避免“看着差不多就先打”的隐患。</p>
+    <div class="figure-box" style="width:168mm; max-width:100%; margin:0 auto;">
+      <img src="../diagrams/03-print-gate.svg" alt="图 3：固定资产标签打印准入门禁流程图">
+      <p class="figure-caption">图 3　打印门禁图：模板、审核、主键、二维码与输出留痕控制（Mermaid CLI 12.2.0 矢量绘制）</p>
+    </div>
+    <div class="gate-grid">
+      <div class="gate-item"><b>未确认模板，不可审核</b><span>模板未保存时“标签样式全量审核”保持不可用，防止对未固化的版式生成误导性审核结果。</span></div>
+      <div class="gate-item"><b>未审核或未修订，不可混打</b><span>批量打印只包含审核通过或问题标签经人工修改保存并复审通过的标签，防止漏打未通过项。</span></div>
+      <div class="gate-item"><b>坏码与无主键，强制拦截</b><span>无唯一主键不允许打印；任一二维码无法完整解码时整批中止，避免连续打印整批错标。</span></div>
+    </div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="06"></span></div>
+  </section>
+
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 能力对比</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">06 / 关键变化</div>
+    <h2 class="page-title">六、v1.0.3 与 v2 版关键能力对比</h2>
+    <p class="page-lead">下表把此次升级的实质变化集中列出，便于领导快速判断升级范围、投入重点和管理收益。</p>
+    <table>
+      <colgroup><col style="width:16%"><col style="width:31%"><col style="width:53%"></colgroup>
+      <thead><tr><th>能力域</th><th>v1.0.3 基线</th><th>v2 版目标状态</th></tr></thead>
+      <tbody>
+        <tr><td><strong>表格导入</strong></td><td>单一资产表结构，字段映射固定；缺少统一的表头解析与导入质量报告。</td><td>自动解析工作表、表头行、跳过行和全部列；空值与数据类型异常单独列出原始行号，支持查看与导出问题数据。</td></tr>
+        <tr><td><strong>筛选配置</strong></td><td>搜索、归属、管理部门、使用部门、存放地点、使用状况、分类、型号写死在页面。</td><td>字段候选池、后台配置、前端动态渲染和过滤引擎形成闭环；保留拼音首字母联想，旧筛选迁移为默认配置。</td></tr>
+        <tr><td><strong>标签尺寸</strong></td><td>固定 60×40mm，扩展规格需要改代码或另做版本。</td><td>五种常用规格、自定义宽高/边距/DPI、纵横向、A4 多联；按尺寸、科室或资产类型绑定默认模板。</td></tr>
+        <tr><td><strong>版式编辑</strong></td><td>字段与样式参数有限，复杂调整依赖人工试打。</td><td>字段名称与内容独立选中、拖动、键盘微调、多选、框选、对齐、撤销/前进、缩放；表头与内容样式可分别编辑。</td></tr>
+        <tr><td><strong>预览与打印</strong></td><td>预览和打印容易形成两套排版逻辑，难以做像素级保证。</td><td>同一 LabelRenderer 生成最终图像；打印任务使用模板快照；大纸张进入独立编辑预览页，输出 PDF、PNG 和标签机均沿用同一模板。</td></tr>
+        <tr><td><strong>全量审核</strong></td><td>以人工核对为主，缺少全量、逐张和可复现的问题记录。</td><td>独立“标签样式全量审核”入口；按原表行号列出溢出、遮挡、Logo 遮挡、主键缺失、二维码问题；问题标签可单独编辑保存。</td></tr>
+        <tr><td><strong>二维码与主键</strong></td><td>二维码内容固定，未形成外部 App 扫码关联所需的主键治理。</td><td>扫码内容可配置且使用 Excel 原始数据；主键唯一性审核；中文主键自动生成不重复数字/字母映射，方便与照片 App 绑定。</td></tr>
+        <tr><td><strong>稳定性与性能</strong></td><td>功能扩展后容易形成全量重算与界面卡顿。</td><td>分页与缓存、后台任务、加载进度提示、可停止操作；代码收敛并附 39 个测试文件、484 个测试函数及 CI 自检。</td></tr>
+      </tbody>
+    </table>
+    <div class="grid-2" style="margin-top:4mm;">
+      <div class="callout"><strong>兼容原则：</strong>原有 7 类固定筛选已迁移为默认配置；二维码、ZPL、PNG、PDF 的既有能力保留，不通过“推倒重来”破坏已运行的业务。</div>
+      <div class="callout amber"><strong>控制原则：</strong>审核只提示问题、不阻止继续编辑；真正打印前才执行门禁，既保留人工试排空间，也守住批量交付底线。</div>
+    </div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="07"></span></div>
+  </section>
+
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 工程证据</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">07 / 技术依据</div>
+    <h2 class="page-title">七、技术依据与工程验证</h2>
+    <p class="page-lead">升级依据不只来自功能清单，也可以从分层架构、提交记录和自动化测试三个方面交叉验证。</p>
+    <div class="grid-4" style="margin-bottom:4.2mm;">
+      <div class="arch-card"><div class="step">LAYER 01</div><b>数据层</b><span>任意表头解析、字段候选池、空值与类型校验、原始行号保留、问题数据导出。</span></div>
+      <div class="arch-card"><div class="step">LAYER 02</div><b>配置层</b><span>筛选配置与标签模板使用 JSON Schema 约束；字段、控件、顺序、默认值、必填和样式可配置。</span></div>
+      <div class="arch-card"><div class="step">LAYER 03</div><b>渲染层</b><span>统一 LabelRenderer 负责预览、PDF、PNG 与标签机输出；尺寸按 mm 和 DPI 换算，预览仅做缩放。</span></div>
+      <div class="arch-card"><div class="step">LAYER 04</div><b>质量层</b><span>全量审核、二维码解码、主键唯一性、打印快照、未通过清单导出和问题标签独立覆盖。</span></div>
+    </div>
+    <h3 class="panel-title" style="font-size:11pt; margin-bottom:2.4mm;">关键提交证据（v1.0.3 基线之后）</h3>
+    <table style="margin-bottom:4mm;">
+      <colgroup><col style="width:16%"><col style="width:20%"><col style="width:64%"></colgroup>
+      <thead><tr><th>提交</th><th>时间</th><th>升级内容与证明点</th></tr></thead>
+      <tbody>
+        <tr><td><strong>8f83af9</strong></td><td>2026-12-10 18:04</td><td>新增图文使用说明书，并修复窄屏预览被裁，为后续完整功能交付建立图文验收依据。</td></tr>
+        <tr><td><strong>edf3a99</strong></td><td>2026-12-10 18:18</td><td>说明书版面收敛，将 20 页压缩到 14 页，强化信息密度与可读性。</td></tr>
+        <tr><td><strong>2090ece</strong></td><td>2026-12-13 01:19</td><td>支持任意格式资产表与自由编辑标签样式，是 v2 版核心能力集中落地节点。</td></tr>
+        <tr><td><strong>09e2862</strong></td><td>2026-12-13 01:42</td><td>代码收敛并修复缓存与打印兼容问题，为性能、稳定性和批量打印提供保障。</td></tr>
+        <tr><td><strong>8e48f8f</strong></td><td>2026-12-13 02:03</td><td>将完整使用说明书接入软件帮助，形成“功能 + 说明 + 内部文档”的闭环交付。</td></tr>
+      </tbody>
+    </table>
+    <div class="grid-3" style="margin-bottom:3.6mm;">
+      <div class="metric-box"><div class="num">39</div><div class="txt"><b>测试文件</b><span>覆盖动态筛选、配置、渲染、审核、打印</span></div></div>
+      <div class="metric-box"><div class="num">484</div><div class="txt"><b>测试函数</b><span>为关键规则提供自动化回归验证</span></div></div>
+      <div class="metric-box"><div class="num">3</div><div class="txt"><b>CI 检查层</b><span>语法检查、unittest、读表渲染扫码自检</span></div></div>
+    </div>
+    <div class="callout green"><strong>可验证性：</strong>项目保留 <strong>.github/workflows/selftest.yml</strong>，在代码推送或合并请求时执行语法检查、动态筛选单元测试和 <strong>scripts/ci_check.py</strong> 的“读表 → 渲染 → 扫码”自检；真实资产表不进入仓库，使用合成数据验证链路。</div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="08"></span></div>
+  </section>
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 管理价值</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">08 / 管理价值</div>
+    <h2 class="page-title">八、管理价值与运行收益</h2>
+    <p class="page-lead">v2 版的核心价值是把“靠经验、靠人工核对”的标签制作流程，转为“有配置、有审核、有留痕、可回退”的受控流程。管理收益以定性判断和后续实测指标呈现，不虚构未经统计的百分比。</p>
+    <div class="grid-2" style="margin-bottom:4.2mm;">
+      <div class="section-card">
+        <h3 class="panel-title">对资产管理部门的价值</h3>
+        <ul class="rule-list">
+          <li><strong>数据问题前置暴露：</strong>空编号、类型异常和原始行号在导入阶段即可查看，减少带着脏数据进入标签生产。</li>
+          <li><strong>降低误打和漏打：</strong>全量审核后只打印通过或修改确认的标签，未通过项单独输出清单，现场不再依赖人工记忆。</li>
+          <li><strong>形成可追溯记录：</strong>模板版本、原表行号、主键映射、问题标签修订和未通过清单均能对应到具体批次。</li>
+        </ul>
+      </div>
+      <div class="section-card">
+        <h3 class="panel-title">对信息科维护的价值</h3>
+        <ul class="rule-list">
+          <li><strong>字段变化不再改代码：</strong>新表格先进入字段候选池，再由后台配置决定是否显示、如何筛选和怎样展示。</li>
+          <li><strong>模板复用降低重复劳动：</strong>多尺寸、多科室共用同一套渲染和打印引擎，问题只需修一处。</li>
+          <li><strong>边界更清楚：</strong>同源渲染、打印快照、唯一主键和二维码校验形成明确技术边界，后续扩展有稳定接口。</li>
+        </ul>
+      </div>
+    </div>
+    <h3 class="panel-title" style="font-size:11pt; margin-bottom:2.4mm;">建议纳入后续试运行统计的量化指标</h3>
+    <table>
+      <colgroup><col style="width:25%"><col style="width:47%"><col style="width:28%"></colgroup>
+      <thead><tr><th>跟踪指标</th><th>建议统计口径</th><th>期望方向</th></tr></thead>
+      <tbody>
+        <tr><td><strong>导入一次通过率</strong></td><td>无空值或类型异常、可直接进入标签配置的资产数量 ÷ 本批导入总行数。</td><td>逐步提升，并识别高频异常字段。</td></tr>
+        <tr><td><strong>标签返工率</strong></td><td>因溢出、遮挡、二维码或主键问题需要重新编辑的标签数 ÷ 本批审核标签总数。</td><td>持续下降，模板逐步稳定。</td></tr>
+        <tr><td><strong>误打 / 漏打次数</strong></td><td>实际打印中发现未审核、坏码、重复主键或漏打问题的批次记录数。</td><td>目标为 0 次。</td></tr>
+        <tr><td><strong>模板复用率</strong></td><td>直接使用已保存模板完成审核的资产批次数 ÷ 总批次数。</td><td>逐步提升，减少重复配置。</td></tr>
+        <tr><td><strong>批次处理时长</strong></td><td>从上传到完成全量审核、导出打印任务的端到端时间。</td><td>重点关注大表与多模板场景。</td></tr>
+      </tbody>
+    </table>
+    <div class="callout amber" style="margin-top:3.8mm;"><strong>汇报口径说明：</strong>目前没有把“节省多少工时、降低多少百分比”写成结论，避免把预期当成绩。建议上线试运行后，以上表指标采集 2–3 个批次的数据，再形成可量化的效益评估。</div>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="09"></span></div>
+  </section>
+
+  <section class="page">
+    <div class="page-header"><span><strong>升级依据说明</strong> · 发布与结论</span><span>上海市黄浦区香山中医院 信息科</span></div>
+    <div class="page-kicker">09 / 发布策略</div>
+    <h2 class="page-title">九、发布策略、回退机制与汇报结论</h2>
+    <p class="page-lead">v2 版采用独立仓库发布，原 v1.0.3 不覆盖、不删除，既保证新功能上线，也保留业务回退和对照验证通道。</p>
+    <div class="timeline">
+      <div class="timeline-item"><b>4fc77aa</b><span>v1.0.3 基线<br>2026-12-10 11:32</span></div>
+      <div class="timeline-item"><b>8f83af9</b><span>新增图文说明书<br>2026-12-10 18:04</span></div>
+      <div class="timeline-item"><b>2090ece</b><span>任意表与标签编辑<br>2026-12-13 01:19</span></div>
+      <div class="timeline-item"><b>09e2862</b><span>代码收敛与兼容修复<br>2026-12-13 01:42</span></div>
+      <div class="timeline-item"><b>8e48f8f</b><span>说明书接入帮助<br>2026-12-13 02:03</span></div>
+    </div>
+    <div class="grid-2" style="margin-bottom:3.8mm;">
+      <div class="section-card">
+        <h3 class="panel-title">独立仓库与版本口径</h3>
+        <ul class="rule-list">
+          <li><strong>原仓库：</strong><code>ispy0719/asset-label-tool</code> 保留 v1.0.3 基线和发布产物。</li>
+          <li><strong>新仓库：</strong><code>ispy0719/asset-label-tool-v2</code> 承载 v2 版，当前提交为 <strong>8e48f8f</strong>。</li>
+          <li><strong>版本口径：</strong>对外统一称“v2 版”，内部版本号保持 1.0.3，避免与旧版安装包和回退流程冲突。</li>
+        </ul>
+      </div>
+      <div class="section-card">
+        <h3 class="panel-title">回退与兼容安排</h3>
+        <ul class="rule-list">
+          <li><strong>可回退：</strong>若 v2 试运行出现环境适配问题，可继续使用原 v1.0.3 仓库与发布产物。</li>
+          <li><strong>可迁移：</strong>旧固定筛选已整理为默认配置，不要求重新理解全部字段配置逻辑。</li>
+          <li><strong>可对照：</strong>两个仓库提交边界清晰，便于比对差异、复核打印输出和定位问题。</li>
+        </ul>
+      </div>
+    </div>
+    <h3 class="panel-title" style="font-size:11pt; margin-bottom:2.4mm;">汇报结论</h3>
+    <ol class="conclusion-list">
+      <li><strong>升级有明确业务触发。</strong>任意格式资产表、动态筛选配置、多尺寸模板和批量打印风险控制，已经超出 v1.0.3 的固定场景边界，属于结构性升级而非界面改版。</li>
+      <li><strong>升级形成端到端闭环。</strong>v2 版已覆盖“字段元数据 → 后台配置 → 前端动态渲染 → 数据过滤 → 模板编辑 → 全量审核 → 打印交付”，并保留拼音筛选、二维码校验、标签机与导出能力。</li>
+      <li><strong>升级具备上线与回退条件。</strong>同源渲染、全量审核、唯一主键和二维码门禁降低批量错打风险；独立仓库和 v1.0.3 保留机制确保可验证、可回退、可审计。建议批准 v2 版进入试运行，并按第 9 页指标完成首轮评估。</li>
+    </ol>
+    <div class="signoff">
+      <div><strong>汇报部门：</strong>上海市黄浦区香山中医院 信息科</div>
+      <div><strong>汇报日期：</strong>2026 年 12 月 15 日</div>
+      <div><strong>文档用途：</strong>领导审议与升级决策</div>
+    </div>
+    <p class="small" style="margin:3.2mm 0 0;">附件：能力演进图、业务闭环图、打印门禁图，均为 Mermaid CLI 12.2.0 矢量绘制 SVG，随 HTML 源稿保留，PDF 中为同一矢量图。</p>
+    <div class="page-footer"><span>固定资产标签打印工具 v2 版升级依据说明</span><span class="page-no" data-page="10"></span></div>
+  </section>
+</main>
+</body>
+</html>
