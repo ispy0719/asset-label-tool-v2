@@ -62,7 +62,7 @@ DEFAULT_FIELDS = [
      "bold": False, "max_lines": 2, "indent_mm": 4.6},
     {"key": "date", "label": "入账日期", "visible": True, "font_mm": 2.2,
      "bold": False, "max_lines": 1, "indent_mm": 0.0},
-    {"key": "cz", "label": "财政编号", "visible": True, "font_mm": 4.0,
+    {"key": "cz", "label": "财政编号", "visible": True, "font_mm": 2.9,
      "label_font_mm": 1.5, "bold": False, "max_lines": 2, "indent_mm": 0.0},
     {"key": "zc", "label": "资产编号", "visible": True, "font_mm": 3.0,
      "label_font_mm": 1.5, "bold": False, "max_lines": 2, "indent_mm": 0.0},
