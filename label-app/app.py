@@ -1802,6 +1802,7 @@ class TaskSnapshot:
     low_renderers: dict          # 稳定行键 -> 203dpi 预校验渲染器
     override_keys: frozenset     # 使用单行覆盖模板的行键
     base_renderer: object
+    base_low_renderer: object    # 全局模板 203dpi 渲染器（ZPL 发送/预校验）
     dpi: int
     sheet_enabled: bool
     capacity: int
@@ -2392,6 +2393,7 @@ class App(tk.Tk):
             low_renderers=low_renderers,
             override_keys=frozenset(override_keys),
             base_renderer=base_renderer,
+            base_low_renderer=base_low,
             dpi=task_dpi,
             sheet_enabled=sheet_enabled,
             capacity=capacity,
@@ -4889,10 +4891,12 @@ class App(tk.Tk):
                 export_ctx = None
                 start_invalid_reason = lambda: ""
                 run_invalid_reason = lambda: ""
-                low_renderer_for = lambda _it: self._make_renderer()
+                low_renderer_for = lambda _it: self._make_renderer(
+                    None, VERIFY_DPI)
                 template_for = self._template_for_row
                 renderer_for = self._renderer_for_row
-                base_renderer = self._make_renderer()
+                base_renderer = self._make_renderer(None, VERIFY_DPI)
+                base_low = base_renderer
             else:
                 items = list(snapshot.items)
                 export_ctx = snapshot.export_ctx
@@ -4904,6 +4908,7 @@ class App(tk.Tk):
                 template_for = snapshot.template_for
                 renderer_for = snapshot.renderer_for
                 base_renderer = snapshot.base_renderer
+                base_low = snapshot.base_low_renderer
             total = len(items)
             reason = start_invalid_reason()
             if reason:
@@ -4989,11 +4994,15 @@ class App(tk.Tk):
                     return True
                 return False
 
+            # 发送到 ZPL 标签机必须用打印机原生分辨率渲染：^GFA 点阵按
+            # 打印机自身 dpi 落纸，拿 300dpi 图发给 203dpi 机型会被放大
+            # 300/203≈1.48 倍并超出 60×40mm 标签边界（打印被裁切）。
+            # 版式审核/预检仍用任务 DPI，这里只切换实际送打的渲染器。
             res = print_labels(valid, printer=printer, guard=False,
                                gap_s=PRINT_GAP, on_progress=progress,
                                should_stop=should_stop,
-                               renderer=base_renderer,
-                               renderer_for_item=renderer_for)
+                               renderer=base_low,
+                               renderer_for_item=low_renderer_for)
             if invalidated:
                 # 审核在发送过程中失效：停住后续发送，明确报告而不是“完成”。
                 self._ui_q.put((
