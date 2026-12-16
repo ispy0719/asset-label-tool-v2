@@ -130,6 +130,41 @@ class ProblemAnalysisExportTest(unittest.TestCase):
         self.assertEqual(original["资产台账"].max_row, 7)
         self.assertIsNone(original["资产台账"].cell(3, 5).value)
 
+    def test_hidden_rows_state_does_not_carry_over(self):
+        from openpyxl import load_workbook
+        # 原表存在隐藏行（筛选/折叠留下的行）
+        wb_src = load_workbook(self.source)
+        ws_src = wb_src["资产台账"]
+        ws_src.row_dimensions[4].hidden = True
+        ws_src.row_dimensions[5].hidden = True
+        ws_src.row_dimensions[6].hidden = True
+        for r in range(4, 12):
+            ws_src.row_dimensions[r].hidden = True
+            ws_src.row_dimensions[r].collapsed = True
+        wb_src.save(self.source)
+        wb_src.close()
+
+        records = [
+            problem(5, "原值重复"),
+            problem(7, "原值为空"),
+        ]
+        ic.export_problem_rows_with_analysis_workbook(
+            self.target, self.source, "资产台账", 3, records)
+        wb = load_workbook(self.target)
+        try:
+            ws = wb["资产台账"]
+            hidden = [r for r, dim in ws.row_dimensions.items()
+                      if dim.hidden]
+            self.assertEqual(hidden, [])
+            self.assertFalse(any(dim.collapsed
+                                 for dim in ws.row_dimensions.values()))
+            # 数据行仍然完整可见
+            self.assertEqual(ws.max_row, 5)
+            self.assertEqual(ws.cell(4, 1).value, "显示器B")
+            self.assertEqual(ws.cell(5, 1).value, "投影仪D")
+        finally:
+            wb.close()
+
 
 class ExportWorkbookTest(unittest.TestCase):
     def setUp(self):

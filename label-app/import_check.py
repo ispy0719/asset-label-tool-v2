@@ -771,6 +771,14 @@ def export_unapproved_rows_workbook(output_path: str, source_path: str,
 PROBLEM_ANALYSIS_HEADER = "问题分析"
 
 
+def _unhide_all_rows(workbook) -> None:
+    """取消导出表所有工作表的隐藏行，避免原表隐藏行状态带进结果。"""
+    for sheet in workbook.worksheets:
+        for dim in sheet.row_dimensions.values():
+            dim.hidden = False
+            dim.collapsed = False
+
+
 def export_problem_rows_with_analysis_workbook(
         output_path: str, source_path: str, sheet_name: str, header_row: int,
         problem_rows: list, analysis_header: str = PROBLEM_ANALYSIS_HEADER
@@ -829,5 +837,6 @@ def export_problem_rows_with_analysis_workbook(
             cell._style = _copy(prev_cell._style)
         cell.alignment = Alignment(vertical="top", wrap_text=True)
     ws.column_dimensions[get_column_letter(analysis_col)].width = 60
+    _unhide_all_rows(wb)
     wb.save(output_path)
     return {"path": os.path.abspath(output_path), "count": len(rows)}
