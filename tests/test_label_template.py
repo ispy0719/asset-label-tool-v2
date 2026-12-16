@@ -36,7 +36,9 @@ class TestTemplateConfig(unittest.TestCase):
         self.assertEqual(lt.ORG_DEFAULT, expected)
         self.assertEqual(RENDERER_ORG_DEFAULT, expected)
 
-        renderer = LabelRenderer(template=lt.default_template("60x40"))
+        template = lt.default_template("60x40")
+        template["qr"].update({"content_mode": "label", "content_fields": []})
+        renderer = LabelRenderer(template=template)
         self.assertIn(f"医院：{expected}", renderer.qr_payload(ROW))
 
         path = os.path.join(ROOT, "label-app", "label-templates.json")
@@ -333,6 +335,7 @@ class TestTemplateRenderer(unittest.TestCase):
 
     def test_imported_column_can_display_on_label_and_follow_qr(self):
         template = lt.default_template("80x50")
+        template["qr"].update({"content_mode": "label", "content_fields": []})
         template["fields"].append({
             "key": "raw:供应商", "label": "供应商", "source": "供应商",
             "raw_key": "供应商", "kind": "raw", "visible": True,
@@ -351,6 +354,7 @@ class TestTemplateRenderer(unittest.TestCase):
 
     def test_manual_field_content_only_replaces_label_display(self):
         template = lt.default_template("80x50")
+        template["qr"].update({"content_mode": "label", "content_fields": []})
         model = next(f for f in template["fields"] if f["key"] == "model")
         model["content_mode"] = "manual"
         model["content_text"] = "人工填写型号\n第二行型号"
@@ -618,6 +622,35 @@ class TestTemplateRenderer(unittest.TestCase):
         expected_h = renderer.H / renderer.dpi * 72
         self.assertIn(f"/MediaBox [0 0 {expected_w:.4f} {expected_h:.4f}]"
                       .encode("ascii"), data)
+
+
+class QrPrintDensityTest(unittest.TestCase):
+    def test_default_qr_is_compact_and_uses_at_least_three_dots_203dpi(self):
+        template = lt.default_template("60x40")
+        renderer = LabelRenderer(dpi=203, template=template)
+        payload = renderer.qr_payload(ROW)
+        self.assertIn(f"财政编号：{ROW['cz']}", payload)
+        self.assertIn(f"资产编号：{ROW['zc']}", payload)
+        self.assertNotIn("医院：", payload)
+
+        size, modules = renderer.qr_size_mm(payload)
+        box_px = round(renderer.mm(size))
+        self.assertGreaterEqual(box_px // modules, 3)
+
+    def test_203dpi_rendered_qr_passes_thermal_blur_verify(self):
+        renderer = LabelRenderer(dpi=203, template=lt.default_template("60x40"))
+        result = verify(renderer.render(ROW), renderer.qr_payload(ROW))
+        if result.get("skipped"):
+            self.skipTest("zxing-cpp 不可用")
+        self.assertTrue(result["ok"])
+
+    def test_too_dense_payload_needs_more_than_min_size(self):
+        template = lt.default_template("60x40")
+        template["qr"].update({"content_mode": "label", "content_fields": []})
+        renderer = LabelRenderer(dpi=203, template=template)
+        size, modules = renderer.qr_size_mm(renderer.qr_payload(ROW))
+        self.assertGreater(size, 17.2)
+        self.assertGreaterEqual(round(renderer.mm(size)) // modules, 3)
 
 
 if __name__ == "__main__":

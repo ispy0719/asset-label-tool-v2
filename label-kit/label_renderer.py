@@ -6,7 +6,8 @@
 
 核心约束（改动前务必读 DESIGN.md 的「硬约束」一节）：
 - 二维码默认承载标签上显示的全部字段，模块数随字段增减，因此边长必须动态计算，
-  最小 18.5mm；低于此值在 203dpi 热敏打印后会扫不出来。
+  按模块数动态放大，且每个模块至少占 203dpi 的 3 个打印点；
+  低于该密度在 203dpi 热敏打印后会因墨晕扫不出来。
 - 24 位财政编号单行会缩到 3mm 以下，失去主标识地位，必须拆两行。
 
 用法：
@@ -59,9 +60,9 @@ CZ_MAX_SZ = 4.0             # 财政编号最大字号（主标识）
 CZ_SPLIT_MIN_SZ = 2.8       # 拆两行后的字号下限
 ZC_MAX_SZ = 3.0             # 资产编号字号（次标识，固定小于财政编号）
 
-QR_MIN = 18.5               # 二维码最小边长（见硬约束）
+QR_MIN = 17.2               # 二维码默认最小边长（实际由模块数×3点动态决定）
 QR_QUIET = 2                # 静区模块数
-QR_DOTS_PER_MODULE = 2      # @203dpi 每模块最少打印点数
+QR_DOTS_PER_MODULE = 3      # @203dpi 每模块最少打印点数（2 点热敏墨晕会糊边）
 
 LINE_GAP = 0.5              # 编号行间距
 ZC_LABEL_GAP = 0.9          # 资产编号小标签相对上一块底部的间距
@@ -1021,6 +1022,12 @@ class LabelRenderer:
         return custom if custom > 0 else max(size_mm * 1.38, size_mm + 0.5)
 
     def qr_draw(self, d: ImageDraw.ImageDraw, text: str):
+        """按整数点数绘制二维码模块，并在名义尺寸框内居中。
+
+        模块数随载荷变化，box//n 可能小于名义尺寸；2 点模块在 203dpi
+        热敏打印后只有 0.25mm，点扩散会把相邻模块糊在一起。实际落纸
+        取能放下的最大整数点数，再把点阵居中，避免二维码缩在框的左上角。
+        """
         qr = self.template["qr"]
         if not qr.get("visible", True):
             return 0, 0, 0, 0, 0
@@ -1029,6 +1036,7 @@ class LabelRenderer:
         size, _ = self.qr_size_mm(text)
         box = max(1, int(round(self.mm(size))))
         mod = max(1, box // n)
+        draw_box = mod * n
         protect_mm = float(qr.get("protect_mm") or 0)
         protect = max(0, int(round(self.mm(protect_mm))))
         pad_mm = max(float(qr.get("margin_mm") or 0),
@@ -1045,13 +1053,16 @@ class LabelRenderer:
         d.rectangle([x - protect, y - protect,
                      x + box + protect - 1, y + box + protect - 1],
                     fill="white")
+        qx = x + (box - draw_box) // 2
+        qy = y + (box - draw_box) // 2
         for r in range(n):
             for c in range(n):
                 if m[r][c]:
-                    d.rectangle([x + c * mod, y + r * mod,
-                                 x + (c + 1) * mod - 1, y + (r + 1) * mod - 1],
+                    d.rectangle([qx + c * mod, qy + r * mod,
+                                 qx + (c + 1) * mod - 1,
+                                 qy + (r + 1) * mod - 1],
                                 fill=0)
-        return size, n, mod, x, y
+        return size, n, mod, qx, qy
 
     # -- 主渲染 --
     def _render_legacy_60x40(self, it: dict) -> Image.Image:
@@ -2332,7 +2343,7 @@ def verify(img, expect: str) -> dict:
     """打印/出稿前的硬校验：两个分辨率层级都必须能解出完整内容。
 
     - raw      : 位图直接解码
-    - degraded : 高斯模糊 0.7 + 阈值 150，模拟热敏点扩散与墨晕
+    - degraded : 高斯模糊 1.0 + 阈值 150，模拟热敏点扩散与墨晕
     需要 zxingcpp（pip install zxing-cpp）；缺失时返回 skipped。
     """
     try:
@@ -2343,7 +2354,7 @@ def verify(img, expect: str) -> dict:
 
     g = img.convert("L")
     r1 = zxingcpp.read_barcodes(g)
-    deg = g.filter(ImageFilter.GaussianBlur(0.7)).point(lambda v: 0 if v < 150 else 255)
+    deg = g.filter(ImageFilter.GaussianBlur(1.0)).point(lambda v: 0 if v < 150 else 255)
     r2 = zxingcpp.read_barcodes(deg)
     t1 = r1[0].text if r1 else None
     t2 = r2[0].text if r2 else None

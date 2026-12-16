@@ -376,8 +376,8 @@ def normalize_template(template: dict | None,
                          else "bottom_right"),
             "size_mode": ("fixed" if qr_source.get("size_mode") == "fixed"
                           else "auto"),
-            "size_mm": _clamp(qr_source.get("size_mm"), 8.0, 60.0, 18.5),
-            "min_mm": _clamp(qr_source.get("min_mm"), 8.0, 60.0, 18.5),
+            "size_mm": _clamp(qr_source.get("size_mm"), 8.0, 60.0, 17.2),
+            "min_mm": _clamp(qr_source.get("min_mm"), 8.0, 60.0, 17.2),
             "margin_mm": _clamp(qr_source.get("margin_mm"), 0.0, 20.0, 2.0),
             "protect_mm": _clamp(qr_source.get("protect_mm"),
                                  0.0, 10.0, 1.0),
@@ -421,6 +421,13 @@ def default_template(preset: str = "60x40", template_id: str | None = None,
         "width_mm": p["width_mm"],
         "height_mm": p["height_mm"],
         "sheet": copy.deepcopy(p["sheet"]),
+        # 默认只编码两个编号：全部字段载荷约 280 字节、69 个模块，
+        # 203dpi 下每模块只能分到 2 个打印点（0.25mm），热敏墨晕后会糊成
+        # 一片扫不出；两个编号约 112 字节、45 个模块，可稳定分到 3 点。
+        "qr": {
+            "content_mode": "custom",
+            "content_fields": ["cz", "zc"],
+        },
     }
     return normalize_template(raw, preset)
 
