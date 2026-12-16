@@ -987,6 +987,9 @@ class LabelTemplateDialog(tk.Toplevel):
         template = self._current()
         renderer = LabelRenderer(template=template)
         components = renderer.component_boxes(self.sample_row)
+        # 编号区在自由布局里按字号折行，自动排版要按真实折行占位，
+        # 否则长财政编号折两行后会压住下面的资产编号。
+        components.update(renderer.free_code_component_boxes(self.sample_row))
         for field in template["fields"]:
             if not field.get("visible"):
                 continue

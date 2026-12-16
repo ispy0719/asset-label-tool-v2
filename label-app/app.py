@@ -4789,7 +4789,9 @@ class App(tk.Tk):
                             f"{QR_UNREADABLE_REASON}"))
                         self._ui_q.put(("progress", i))
                         continue
-                    audit = renderer.layout_audit(it)
+                    # 版式审核必须与全量审核同一分辨率；203dpi 低分辨率
+                    # 只用于二维码可读性预校验，字宽取整不同会误报折行重叠。
+                    audit = snapshot.renderer_for(it).layout_audit(it)
                     if audit:
                         row_template = snapshot.template_for(it)
                         detail = "；".join(problem_text(item, row_template)
@@ -4939,7 +4941,8 @@ class App(tk.Tk):
                             f"{QR_UNREADABLE_REASON}"))
                         self._ui_q.put(("progress", i))
                         continue
-                    audit = r203.layout_audit(it)
+                    # 版式审核与全量审核同用任务 DPI，避免 203dpi 取整差异误报。
+                    audit = renderer_for(it).layout_audit(it)
                     if audit:
                         row_template = template_for(it)
                         detail = "；".join(problem_text(item, row_template)
