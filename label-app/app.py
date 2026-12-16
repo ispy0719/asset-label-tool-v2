@@ -59,7 +59,7 @@ import ui_theme                                                      # noqa: E40
 import ui_controls                                                   # noqa: E402
 
 from filter_config import (ensure_config, save_config, default_config,  # noqa: E402
-                           sorted_fields, default_state,
+                           sorted_fields, default_state, reconcile_state,
                            apply_saved_defaults, candidate_columns,
                            candidate_field_for, find_field,
                            normalize_field, validate_field, CONTROL_TYPES,
@@ -87,6 +87,7 @@ try:
 except OSError:
     CFG_DIR = HERE
 CONFIG_PATH = os.path.join(CFG_DIR, "config.json")
+SESSION_PATH = os.path.join(CFG_DIR, "session.json")
 FILTER_CONFIG_PATH = os.path.join(CFG_DIR, "filter-config.json")
 TEMPLATE_CONFIG_PATH = os.path.join(CFG_DIR, "label-templates.json")
 LABEL_OVERRIDE_PATH = os.path.join(CFG_DIR, "label-overrides.json")
@@ -98,7 +99,7 @@ VERIFY_DPI = 203                         # 打印前二维码预校验使用的�
 QR_UNREADABLE_REASON = "二维码无法完整解码"  # 单张坏码跳过原因（写入副本/日志）
 ALL_TEXT = "全部"
 PAGE_CHOICES = ("50", "100", "200", "500", "1000")
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 APP_HOSPITAL = "上海市黄浦区香山中医医院"
 APP_DEPARTMENT = "信息科"
 APP_IDENTITY = f"{APP_HOSPITAL} · {APP_DEPARTMENT} · v{APP_VERSION}"
@@ -240,6 +241,35 @@ def load_label_overrides() -> dict:
 def save_label_overrides(data: dict):
     """原子写单行模板覆盖；失败抛异常，由界面提示。"""
     atomic_write_json(LABEL_OVERRIDE_PATH, data)
+
+
+SESSION_VERSION = 1
+
+
+def load_session() -> dict:
+    """读取上次会话（上次导入的文件、导入选项、筛选状态、搜索词）。
+
+    容错读取：文件不存在、损坏、版本不符一律返回空字典，回到全新启动。
+    """
+    try:
+        with open(SESSION_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    try:
+        version = int(data.get("version") or 0)
+    except (TypeError, ValueError):
+        return {}
+    if version != SESSION_VERSION or not isinstance(data.get("file"), dict):
+        return {}
+    return data
+
+
+def save_session(data: dict) -> None:
+    """原子写会话文件；失败抛异常，由调用方记录日志。"""
+    atomic_write_json(SESSION_PATH, data)
 
 
 def _hit(text: str, kw: str, pinyin_enabled: bool = True) -> bool:
@@ -1896,6 +1926,11 @@ class App(tk.Tk):
         self._primary_key_audit_sig = None
         self._stop_flag = threading.Event()
         self._ui_q = queue.Queue()
+        # 启动恢复与自动保存会话（session.json）
+        self._import_origin = {}
+        self._session_save_after_id = None
+        self._session_save_error = None
+        self._pending_restore = None
         # 搜索联想
         self._sug = None                 # 候选列表（主窗口内 place，建一次反复用）
         self._sug_lb = None
@@ -1959,6 +1994,7 @@ class App(tk.Tk):
         self.bind_all("<Button-1>", self._fsug_global_click, add="+")
         self.bind_all("<F1>", self._open_help_event, add="+")
         self._refresh_printers()
+        self.protocol("WM_DELETE_WINDOW", self._on_app_close)
         self._poll_id = self.after(80, self._poll_ui)
         if self._filter_warn:
             self.log("[配置] " + self._filter_warn)
@@ -1966,11 +2002,14 @@ class App(tk.Tk):
             self.log("[模板] " + self._template_warn)
 
     def destroy(self):
-        try:
-            if getattr(self, "_poll_id", None):
-                self.after_cancel(self._poll_id)
-        except tk.TclError:
-            pass
+        for attr in ("_poll_id", "_session_save_after_id"):
+            ident = getattr(self, attr, None)
+            if ident:
+                try:
+                    self.after_cancel(ident)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
         super().destroy()
 
     # ------------------------------------------------------------ 界面 ----
@@ -2220,10 +2259,13 @@ class App(tk.Tk):
         self.cb_printer = ttk.Combobox(row1, textvariable=self.var_printer,
                                        width=24, state="readonly")
         self.cb_printer.pack(side="left", padx=(4, 4))
+        self.cb_printer.bind("<<ComboboxSelected>>", self._on_printer_changed)
         self._c3_button(row1, "刷新", self._refresh_printers,
                         width=6).pack(side="left")
 
-        self.var_guard = tk.BooleanVar(value=True)
+        guard_saved = self.cfg.get("verify_qr_before_print", True)
+        self.var_guard = tk.BooleanVar(
+            value=guard_saved if isinstance(guard_saved, bool) else True)
         self.btn_stop = self._c3_button(
             row1, "停止", self.stop_print, kind="danger", width=8,
             state="disabled")
@@ -2246,7 +2288,8 @@ class App(tk.Tk):
         self.lbl_status = ttk.Label(row2, text="就绪", style="Hint.TLabel")
         self.lbl_status.pack(side="left", padx=10)
         ttk.Checkbutton(row2, text="打印前校验二维码",
-                        variable=self.var_guard).pack(side="left", padx=12)
+                        variable=self.var_guard,
+                        command=self._on_guard_toggled).pack(side="left", padx=12)
 
         # 日志
         self.txt = tk.Text(self, height=3, font=ui_theme.FONT_SMALL,
@@ -3359,6 +3402,163 @@ class App(tk.Tk):
                 pass
             self._task_progress = None
 
+    # ------------------------------------------------- 会话保存与恢复 ----
+    def _on_printer_changed(self, _evt=None):
+        printer = self.var_printer.get().strip()
+        if printer and self.cfg.get("printer") != printer:
+            self.cfg["printer"] = printer
+            self._persist_app_config("保存打印机")
+
+    def _on_guard_toggled(self):
+        value = bool(self.var_guard.get())
+        if self.cfg.get("verify_qr_before_print") != value:
+            self.cfg["verify_qr_before_print"] = value
+            self._persist_app_config("保存校验开关")
+
+    def _build_session_snapshot(self) -> dict | None:
+        if not self.file_path or not getattr(self, "rows", None) or not self.meta:
+            return None
+        origin = getattr(self, "_import_origin", None) or {}
+        exclude_rows = []
+        for value in origin.get("exclude_rows") or []:
+            try:
+                exclude_rows.append(int(value))
+            except (TypeError, ValueError):
+                continue
+        try:
+            sheet = str(origin.get("sheet") or self.meta.get("sheet") or "")
+            header_row = int(origin.get("header_row")
+                             or self.meta.get("header_row") or 0)
+            skip_rows = int(origin.get("skip_rows") or 0)
+        except (TypeError, ValueError):
+            sheet, header_row, skip_rows = "", 0, 0
+        return {
+            "version": SESSION_VERSION,
+            "file": {
+                "path": os.path.abspath(self.file_path),
+                "sheet": sheet,
+                "header_row": header_row,
+                "skip_rows": skip_rows,
+                "exclude_rows": sorted(set(exclude_rows)),
+                "required_fields": copy.deepcopy(
+                    origin.get("required_fields") or []),
+            },
+            "filters": copy.deepcopy(self.state),
+            "search": self.var_search.get() if hasattr(self, "var_search") else "",
+        }
+
+    def _save_session_now(self) -> bool:
+        if self._session_save_after_id is not None:
+            try:
+                self.after_cancel(self._session_save_after_id)
+            except tk.TclError:
+                pass
+            self._session_save_after_id = None
+        snapshot = self._build_session_snapshot()
+        if snapshot is None:
+            return False
+        try:
+            save_session(snapshot)
+        except Exception as e:
+            message = str(e)
+            if message != self._session_save_error:
+                self._session_save_error = message
+                try:
+                    self.log(f"[恢复] 保存上次会话失败：{e}")
+                except Exception:
+                    pass
+            return False
+        self._session_save_error = None
+        return True
+
+    def _schedule_session_save(self, delay: int = 400):
+        if not self.file_path or not getattr(self, "rows", None):
+            return
+        if self._session_save_after_id is not None:
+            try:
+                self.after_cancel(self._session_save_after_id)
+            except tk.TclError:
+                pass
+            self._session_save_after_id = None
+        try:
+            self._session_save_after_id = self.after(
+                delay, self._save_session_now)
+        except tk.TclError:
+            self._session_save_after_id = None
+
+    def _on_app_close(self):
+        self._save_session_now()
+        try:
+            printer = self.var_printer.get().strip()
+            if printer:
+                self.cfg["printer"] = printer
+            if hasattr(self, "var_guard"):
+                self.cfg["verify_qr_before_print"] = bool(self.var_guard.get())
+            save_app_config(self.cfg)
+        except Exception as e:
+            try:
+                self.log(f"[配置] 退出保存设置失败：{e}")
+            except Exception:
+                pass
+        self.destroy()
+
+    def schedule_session_restore(self, delay: int = 120):
+        """主入口在没有命令行文件参数时调用：异步恢复上次导入与设置。"""
+        session = load_session()
+        if not session:
+            return False
+        path = str((session.get("file") or {}).get("path") or "")
+        if not path:
+            return False
+        self._pending_restore = session
+        try:
+            self.after(delay, self._start_session_restore)
+        except tk.TclError:
+            return False
+        return True
+
+    def _start_session_restore(self):
+        session = self._pending_restore
+        self._pending_restore = None
+        if not session or self.file_path or getattr(self, "rows", None):
+            return
+        info = session.get("file") or {}
+        path = str(info.get("path") or "")
+        if not path or not os.path.isfile(path):
+            self.log(f"[恢复] 上次导入的文件不存在：{path or '（空）'}，"
+                     "请重新选择 Excel 文件。")
+            self.status("上次导入文件不存在，请重新选择 Excel 文件")
+            return
+        if self._loading_thread and self._loading_thread.is_alive():
+            self._pending_restore = session
+            self.after(300, self._start_session_restore)
+            return
+        opts = self._excel_opts()
+        if info.get("sheet"):
+            opts["sheet"] = info["sheet"]
+        if info.get("header_row"):
+            try:
+                opts["header_row"] = int(info["header_row"]) or None
+            except (TypeError, ValueError):
+                pass
+        try:
+            opts["skip_rows"] = int(info.get("skip_rows") or 0)
+        except (TypeError, ValueError):
+            opts["skip_rows"] = 0
+        self.status(f"正在恢复上次导入：{os.path.basename(path)}…")
+
+        def worker():
+            try:
+                rows, meta, notice = self._read_import_data(path, opts)
+            except Exception as e:
+                self._ui_q.put(("restore_error", (path, str(e))))
+            else:
+                self._ui_q.put(("restore_done",
+                                (session, path, rows, meta, notice)))
+
+        self._loading_thread = threading.Thread(target=worker, daemon=True)
+        self._loading_thread.start()
+
     # -------------------------------------------------------- 文件读取 ----
     def choose_file(self):
         if self._task_busy_block("选择新文件"):
@@ -3441,7 +3641,8 @@ class App(tk.Tk):
 
     def load_file(self, path, reset_filters=True, sheet=None, header_row=None,
                   skip_rows=None, check_summary=None, exclude_rows=None,
-                  required_fields=None, preloaded=None):
+                  required_fields=None, preloaded=None, restore_state=None,
+                  restore_search=None, restored=False):
         opts = self._excel_opts()
         # 导入校验窗口确认的工作表/表头行只用于本次读取，不改写筛选配置
         if sheet is not None:
@@ -3489,6 +3690,30 @@ class App(tk.Tk):
 
         self.file_path = path
         self.import_required_fields = list(required_fields or [])
+        try:
+            effective_sheet = str(meta.get("sheet") or opts.get("sheet") or "")
+            effective_header = int(meta.get("header_row")
+                                   or opts.get("header_row") or 0)
+            effective_skip = int(skip_rows if skip_rows is not None
+                                 else (opts.get("skip_rows") or 0))
+        except (TypeError, ValueError):
+            effective_sheet = str(meta.get("sheet") or "")
+            effective_header = int(meta.get("header_row") or 0) \
+                if str(meta.get("header_row") or "").isdigit() else 0
+            effective_skip = 0
+        excluded_rows = []
+        for value in exclude_rows or []:
+            try:
+                excluded_rows.append(int(value))
+            except (TypeError, ValueError):
+                continue
+        self._import_origin = {
+            "sheet": effective_sheet,
+            "header_row": effective_header,
+            "skip_rows": effective_skip,
+            "exclude_rows": sorted(set(excluded_rows)),
+            "required_fields": copy.deepcopy(required_fields or []),
+        }
         self.cfg["last_dir"] = os.path.dirname(path)
         self._persist_app_config("记录上次目录")
         self.rows, self.meta = rows, meta
@@ -3500,6 +3725,8 @@ class App(tk.Tk):
         self.page = 1
         if reset_filters:
             self.state = default_state(self.fields)
+        elif restore_state is not None:
+            self.state = reconcile_state(self.fields, restore_state)
 
         miss = [{"cz": "财政编号", "zc": "资产编号", "name": "资产名称",
                  "dept": "使用部门", "loc": "存放地点", "model": "规格型号",
@@ -3526,7 +3753,12 @@ class App(tk.Tk):
         self._sug_hide()
         for p in self._panels:
             p.close()
-        self.var_search.set("")
+        self._in_filter = True
+        try:
+            self.var_search.set("" if restore_state is None
+                                else str(restore_search or ""))
+        finally:
+            self._in_filter = False
         self._rebuild_filter_controls()
         self._sync_state_from_controls()
         self.apply_filter()
@@ -3580,6 +3812,13 @@ class App(tk.Tk):
                     self.log(
                         f"[校验] 数据 {s['data_rows']} 行，问题行 {s['issue_rows']} 行，"
                         f"问题 {s['issue_count']} 条；{tip}")
+        if restored:
+            self.log(f"[恢复] 已恢复上次导入的文件与设置："
+                     f"{os.path.basename(path)}，{meta['count']} 台，"
+                     "筛选条件与搜索词已保留。")
+            self.status("已恢复上次导入的文件与设置"
+                        "（打印前需重新完成「标签样式全量审核」）")
+        self._save_session_now()
         self.after(150, self._warm_pinyin)
 
     def _stale_batch_note(self) -> str:
@@ -4031,6 +4270,7 @@ class App(tk.Tk):
         self.page = self.page_info["page"]
         self._fill_tree(diag)
         self.on_select()
+        self._schedule_session_save()
 
     def _change_page(self, delta):
         if not self.view:
@@ -5155,6 +5395,28 @@ class App(tk.Tk):
                     self._loading_thread = None
                     self._close_task_progress()
                     self._load_fail(path, message)
+                elif kind == "restore_done":
+                    session, path, rows, meta, notice = payload
+                    self._loading_thread = None
+                    if notice:
+                        self.log(notice)
+                    info = session.get("file") or {}
+                    self.load_file(
+                        path, reset_filters=False,
+                        sheet=info.get("sheet"),
+                        header_row=info.get("header_row"),
+                        skip_rows=info.get("skip_rows"),
+                        exclude_rows=info.get("exclude_rows"),
+                        required_fields=info.get("required_fields"),
+                        preloaded=(rows, meta),
+                        restore_state=session.get("filters"),
+                        restore_search=session.get("search", ""),
+                        restored=True)
+                elif kind == "restore_error":
+                    path, message = payload
+                    self._loading_thread = None
+                    self.log(f"[恢复] 上次导入的文件恢复失败：{message}")
+                    self.status("上次导入的恢复失败，请重新选择 Excel 文件")
                 elif kind == "status":
                     self.status(payload)
                 elif kind == "log":
@@ -5555,9 +5817,13 @@ if __name__ == "__main__":
             print(f"  {it['cz'] or it['zc']} 科室={it['dept']!r} 校验={'OK' if v.get('ok') else 'FAIL'}")
         app.destroy()
     else:
-        # 支持「把 Excel 拖到启动器上」直接打开
+        # 支持「把 Excel 拖到启动器上」直接打开；带文件参数时不恢复旧会话
+        opened_from_arg = False
         for a in sys.argv[1:]:
             if a.lower().endswith((".xlsx", ".xlsm", ".csv")) and os.path.isfile(a):
                 app.open_import_check(a)
+                opened_from_arg = True
                 break
+        if not opened_from_arg:
+            app.schedule_session_restore()
         app.mainloop()

@@ -50,6 +50,8 @@ python -m PyInstaller packaging/label_app_onefile.spec --noconfirm \
     --distpath dist/portable --workpath build/work_onefile
 ```
 
+**v1.0.5 变更（2026-12-16）**：关闭重开自动恢复上次导入的 Excel 文件、导入选项、筛选条件、搜索词、单列模板覆盖、打印机和校验开关等设置（存 `session.json`）；只有通过「选择 Excel 文件…」导入新文件或拖入新文件并确认后才清空筛选设置重头开始。
+
 **v1.0.4 变更（2026-12-16）**：新增动态筛选、标签模板编辑与审核排版、全量审核、问题副本与主键异常处理等（详见 `docs/` 使用说明 v1.0.4）；打包产物过滤 `api-ms-win-*` / `ucrtbase` / `vcruntime140*` 等系统同名 DLL，修复装有 360 的机器上安装器报 MoveFile 错误 5 的问题。
 
 **v1.0.3 变更（2026-12-10）**：标签上的「购置」改为「入账日期」（二维码字段同步）；
