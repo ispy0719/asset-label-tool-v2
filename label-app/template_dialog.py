@@ -1015,6 +1015,7 @@ class LabelTemplateDialog(tk.Toplevel):
         """按当前字段生成一版可继续编辑的自动布局。"""
         if self._loading:
             return
+        self._flush_pending_field_edit()
         self._sync_current()
         if record_undo:
             self._push_undo("auto_layout")
@@ -1092,6 +1093,8 @@ class LabelTemplateDialog(tk.Toplevel):
         if marquee_var is not None and marquee_var.get():
             self._begin_marquee(canvas_x, canvas_y)
             return
+        # 先落盘防抖中的字段编辑，避免拖动过程中旧计时器回写覆盖新坐标。
+        self._flush_pending_field_edit()
         region = self._hit_preview_region(event)
         if region in ("qr", "logo"):
             self._sync_current()
@@ -1488,9 +1491,13 @@ class LabelTemplateDialog(tk.Toplevel):
                                            margin, max_x)
             box["y_mm"] = self._clamp_move(item["y"], item["y"] + dy_mm,
                                            margin, max_y)
-        if any(item.get("kind") == "field" for item in state["items"]):
+        field_moved = any(item.get("kind") == "field"
+                          for item in state["items"])
+        if field_moved:
             template["free_layout"] = True
         self._replace_current(template)
+        if field_moved:
+            self._sync_active_field_position_controls()
         self._schedule_preview()
 
     def _on_drag_end(self, _event=None):
@@ -1531,6 +1538,7 @@ class LabelTemplateDialog(tk.Toplevel):
         dx, dy = moves.get(event.keysym, (0.0, 0.0))
         if not dx and not dy:
             return None
+        self._flush_pending_field_edit()
         self._sync_current()
         region = self._active_region or ""
         if region == "logo":
@@ -1707,6 +1715,8 @@ class LabelTemplateDialog(tk.Toplevel):
                         target,
                         float(template["header"][f"{target}_x_mm"]),
                         float(template["header"][f"{target}_y_mm"]))
+            if any(":" in target for target in targets):
+                self._sync_active_field_position_controls()
             self._schedule_preview()
         return "break"
 
@@ -3125,6 +3135,7 @@ class LabelTemplateDialog(tk.Toplevel):
         """按选中元素整体边界执行对齐或等距分布。"""
         if len(self._selected_components) < 2:
             return
+        self._flush_pending_field_edit()
         self._push_undo(f"align:{mode}")
         self._sync_current()
         self._materialize_free_layout()
@@ -3245,9 +3256,12 @@ class LabelTemplateDialog(tk.Toplevel):
                 box["y_mm"] = min(
                     max(float(box.get("y_mm") or margin), margin),
                     max(margin, max_y_edge - item["h"]))
-        if any(item["kind"] == "field" for item in items):
+        field_moved = any(item["kind"] == "field" for item in items)
+        if field_moved:
             template["free_layout"] = True
         self._replace_current(template)
+        if field_moved:
+            self._sync_active_field_position_controls()
         self._schedule_preview()
 
     def _active_field_region(self) -> str:
@@ -4534,6 +4548,34 @@ class LabelTemplateDialog(tk.Toplevel):
         finally:
             self._loading_field = False
 
+    def _sync_active_field_position_controls(self):
+        """拖动/微调/对齐后把当前字段的 X/Y 输入框同步为模板真实坐标。
+
+        预览里直接拖动只改模板坐标，如果不同步输入框，保存时旧的
+        ``_flush_pending_field_edit`` 会把拖动前的坐标写回去，导致刚排好
+        的页面保存后突然重叠。
+        """
+        fields = self._current().get("fields") or []
+        if not 0 <= self._field_index < len(fields):
+            return
+        field = fields[self._field_index]
+        style_vars = getattr(self, "_field_style_vars", None) or {}
+        self._loading_field = True
+        try:
+            for role in ("label", "value"):
+                vars_ = style_vars.get(role)
+                if not vars_:
+                    continue
+                box_cfg = field.get(f"{role}_box") or {}
+                x_mm = box_cfg.get("x_mm")
+                y_mm = box_cfg.get("y_mm")
+                if x_mm is not None:
+                    vars_["x"].set(str(round(float(x_mm), 2)))
+                if y_mm is not None:
+                    vars_["y"].set(str(round(float(y_mm), 2)))
+        finally:
+            self._loading_field = False
+
     def _field_box_defaults(self, field: dict) -> dict:
         """流式布局下计算表头/内容的初始自由坐标。"""
         template = self._current()
@@ -4876,13 +4918,14 @@ class LabelTemplateDialog(tk.Toplevel):
         label.configure(text=shown)
 
     def _flush_pending_field_edit(self):
-        if self._field_update_after:
+        pending_field = bool(getattr(self, "_field_update_after", None))
+        if pending_field:
             try:
                 self.after_cancel(self._field_update_after)
             except tk.TclError:
                 pass
             self._field_update_after = None
-        if self._header_update_after:
+        if getattr(self, "_header_update_after", None):
             try:
                 self.after_cancel(self._header_update_after)
             except tk.TclError:
@@ -4892,7 +4935,9 @@ class LabelTemplateDialog(tk.Toplevel):
                 self._apply_header_style()
             except (TypeError, ValueError, KeyError, tk.TclError):
                 pass
-        if self._current().get("fields"):
+        # 只有确实存在尚未落盘的字段编辑时才回写。拖动/对齐已经直接改写
+        # 模板坐标，无条件 _apply_field 会拿输入框里过期的 X/Y 覆盖回来。
+        if pending_field and self._current().get("fields"):
             self._apply_field(silent=True)
 
     def _config_signature(self) -> str:
