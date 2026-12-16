@@ -43,7 +43,8 @@ if not FROZEN:
 from PIL import Image, ImageDraw, ImageFont, ImageTk              # noqa: E402
 from label_renderer import (LabelRenderer, read_any_sheet,         # noqa: E402
                            verify, DEFAULT_FONT)
-from zpl_printer import print_labels, list_printers, DEFAULT_PRINTER  # noqa: E402
+from zpl_printer import (print_labels, list_printers, DEFAULT_PRINTER,  # noqa: E402
+                         printer_dpi_info)
 from pdf_writer import write_label_pdf                              # noqa: E402
 import pinyin as py                                                  # noqa: E402
 import frozen_tree as ft                                             # noqa: E402
@@ -1800,10 +1801,11 @@ class TaskSnapshot:
     template: dict
     row_templates: dict          # 稳定行键 -> 该行实际使用的模板
     renderers: dict              # 稳定行键 -> 任务 DPI 渲染器
-    low_renderers: dict          # 稳定行键 -> 203dpi 预校验渲染器
+    low_renderers: dict          # 稳定行键 -> 二维码预校验渲染器（按打印机 dpi）
     override_keys: frozenset     # 使用单行覆盖模板的行键
     base_renderer: object
-    dpi: int
+    dpi: int                     # 任务 DPI（预览/审核/PDF/PNG 用，默认模板 dpi）
+    print_dpi: int               # 实际发送用：自动识别到的打印机物理 dpi
     sheet_enabled: bool
     capacity: int
     geometry: dict
@@ -2349,18 +2351,22 @@ class App(tk.Tk):
                           dpi: int | None = None) -> LabelRenderer:
         return LabelRenderer(template=self._template_for_row(row), dpi=dpi)
 
-    def _build_task_snapshot(self, items, dpi: int | None = None) -> TaskSnapshot:
+    def _build_task_snapshot(self, items, dpi: int | None = None,
+                             printer_dpi: int | None = None) -> TaskSnapshot:
         """冻结本次任务的模板、单行覆盖、渲染器、纸张几何与审核签名。
 
         只在任务开始时调用一次；之后 worker 只读返回的快照。
+        ``dpi`` 是任务输出分辨率（模板/PDF/PNG），``printer_dpi`` 是自动识别
+        到的打印机物理分辨率（发送与二维码预校验按它渲染）。
         """
         template = copy.deepcopy(self._current_template())
         sheet = template.get("sheet") or {}
         sheet_enabled = bool(sheet.get("enabled"))
         task_dpi = int(dpi or template.get("dpi") or VERIFY_DPI)
+        send_dpi = int(printer_dpi or dpi or VERIFY_DPI)
         base_renderer = self._make_renderer(template, task_dpi)
-        base_low = (base_renderer if task_dpi == VERIFY_DPI
-                    else self._make_renderer(template, VERIFY_DPI))
+        base_low = (base_renderer if task_dpi == send_dpi
+                    else self._make_renderer(template, send_dpi))
         geometry = base_renderer.sheet_geometry()
         capacity = max(1, int(lt.sheet_capacity(template)))
         meta = self.meta or {}
@@ -2377,8 +2383,8 @@ class App(tk.Tk):
                 row_templates[key] = row_template
                 renderers[key] = self._make_renderer(row_template, task_dpi)
                 low_renderers[key] = (
-                    renderers[key] if task_dpi == VERIFY_DPI
-                    else self._make_renderer(row_template, VERIFY_DPI))
+                    renderers[key] if task_dpi == send_dpi
+                    else self._make_renderer(row_template, send_dpi))
                 override_keys.add(key)
             else:
                 # 未覆盖行共用快照里的全局模板/渲染器，避免上千行重复拷贝。
@@ -2394,6 +2400,7 @@ class App(tk.Tk):
             override_keys=frozenset(override_keys),
             base_renderer=base_renderer,
             dpi=task_dpi,
+            print_dpi=send_dpi,
             sheet_enabled=sheet_enabled,
             capacity=capacity,
             geometry=geometry,
@@ -4733,7 +4740,18 @@ class App(tk.Tk):
                      "二维码里资产编号为空，照片索引会缺键。")
         # 任务快照在确认前后都不再读实时状态：模板、单行覆盖、渲染器、
         # 容量、几何、审核序号和签名都在这里一次定稿。
-        snapshot = self._build_task_snapshot(list(items) + list(skipped))
+        printer_is_pdf = _is_pdf_printer(printer)
+        printer_dpi = None
+        if not printer_is_pdf:
+            # 实际打印时自动识别打印机物理分辨率（203/300/600…），
+            # PDF 仍按模板 DPI 输出，不参与识别。
+            dpi_info = printer_dpi_info(printer)
+            printer_dpi = int(dpi_info.get("dpi") or VERIFY_DPI)
+            self.log(
+                f"[打印机] {printer} 自动识别分辨率 {printer_dpi}dpi"
+                f"（{dpi_info.get('source')}：{dpi_info.get('evidence')}）")
+        snapshot = self._build_task_snapshot(list(items) + list(skipped),
+                                             printer_dpi=printer_dpi)
         # 打印成功后要把这些行单独导出成原版格式副本；源文件信息在这里定稿，
         # worker 不再读界面状态，避免打印期间换文件导致错配。
         export_ctx = self._unapproved_export_context()
@@ -4742,7 +4760,7 @@ class App(tk.Tk):
         # 快照覆盖“合格 + 门禁跳过”的行（跳过的行需要模板生成问题说明），
         # 但任务本身只处理合格子集。
         snapshot = replace(snapshot, items=tuple(items))
-        if _is_pdf_printer(printer):
+        if printer_is_pdf:
             self._print_to_pdf(items, printer, warn, only_selected,
                                requested_count, skipped, approved_overrides,
                                gate_records, snapshot, primary_note)
@@ -4752,7 +4770,8 @@ class App(tk.Tk):
                 "确认打印",
                 f"将向【{printer}】发送 {len(items)} 张 "
                 f"{template['width_mm']:g}×{template['height_mm']:g}mm 标签。\n"
-                f"模板：{template['name']}\n\n"
+                f"模板：{template['name']}\n"
+                f"打印机分辨率：{printer_dpi}dpi（按驱动自动识别）\n\n"
                 f"范围：{'当前选中' if only_selected else '全部筛选结果（不只是当前页）'}\n"
                 + (f"{primary_note}\n" if primary_note else "")
                 + f"{gate_text}\n\n"
@@ -5072,6 +5091,7 @@ class App(tk.Tk):
             res = print_labels(valid, printer=printer, guard=False,
                                gap_s=PRINT_GAP, on_progress=progress,
                                should_stop=should_stop,
+                               dpi=(None if legacy else snapshot.print_dpi),
                                renderer=base_renderer,
                                renderer_for_item=renderer_for)
             if invalidated:

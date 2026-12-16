@@ -6,8 +6,8 @@
 
 核心约束（改动前务必读 DESIGN.md 的「硬约束」一节）：
 - 二维码默认承载标签上显示的全部字段，模块数随字段增减，因此边长必须动态计算，
-  按模块数动态放大，且每个模块至少占 203dpi 的 3 个打印点；
-  低于该密度在 203dpi 热敏打印后会因墨晕扫不出来。
+  按模块数动态放大，且每模块落纸宽度不小于 QR_MIN_MODULE_MM（0.33mm）；
+  低于该密度在热敏打印后会因墨晕扫不出来。
 - 24 位财政编号单行会缩到 3mm 以下，失去主标识地位，必须拆两行。
 
 用法：
@@ -60,9 +60,10 @@ CZ_MAX_SZ = 4.0             # 财政编号最大字号（主标识）
 CZ_SPLIT_MIN_SZ = 2.8       # 拆两行后的字号下限
 ZC_MAX_SZ = 3.0             # 资产编号字号（次标识，固定小于财政编号）
 
-QR_MIN = 17.2               # 二维码默认最小边长（实际由模块数×3点动态决定）
+QR_MIN = 17.2               # 二维码默认最小边长（实际由模块数×最小模块宽动态决定）
 QR_QUIET = 2                # 静区模块数
 QR_DOTS_PER_MODULE = 3      # @203dpi 每模块最少打印点数（2 点热敏墨晕会糊边）
+QR_MIN_MODULE_MM = 0.33     # 每模块落纸最小宽度（按渲染 dpi 换算点数：203→3、300→4、600→8）
 
 LINE_GAP = 0.5              # 编号行间距
 ZC_LABEL_GAP = 0.9          # 资产编号小标签相对上一块底部的间距
@@ -905,7 +906,11 @@ class LabelRenderer:
         if not text:
             probe = " "
         n = len(self._qr_matrix(probe))
-        need = n * QR_DOTS_PER_MODULE / 203 * 25.4
+        # 按当前渲染 dpi 换算物理模块宽度：203dpi→3 点(0.375mm)、
+        # 300dpi→4 点(0.339mm)、600dpi→8 点(0.339mm)，避免高 dpi 下
+        # 模块反而变小导致热敏打印糊边。
+        dots = max(1, int(math.ceil(QR_MIN_MODULE_MM * self.dpi / 25.4 - 1e-9)))
+        need = n * dots / self.dpi * 25.4
         result = (max(float(self.template["qr"]["min_mm"]), need + 0.3), n)
         self._qr_required_cache[cache_key] = result
         return result

@@ -136,6 +136,23 @@ class SnapshotFreezeTest(SnapshotTestBase):
             self.assertEqual(snapshot.template_for(row)["width_mm"], 60.0)
         self.assertEqual(snapshot.sheet_enabled, True)
 
+    def test_snapshot_print_dpi_follows_printer_resolution(self):
+        rows = self.rows(2)
+        app, _state = self.make_app(rows=rows)
+        # 模板/预览/审核保持模板 dpi，发送与二维码预校验用打印机 dpi
+        snap203 = app._build_task_snapshot(rows, printer_dpi=203)
+        self.assertEqual(snap203.dpi, 300)
+        self.assertEqual(snap203.print_dpi, 203)
+        self.assertEqual(snap203.low_renderer_for(rows[0]).dpi, 203)
+        self.assertEqual(snap203.renderer_for(rows[0]).dpi, 300)
+
+        snap300 = app._build_task_snapshot(rows, printer_dpi=300)
+        self.assertEqual(snap300.dpi, 300)
+        self.assertEqual(snap300.print_dpi, 300)
+        self.assertEqual(snap300.low_renderer_for(rows[0]).dpi, 300)
+        self.assertIs(snap300.low_renderer_for(rows[0]),
+                      snap300.renderer_for(rows[0]))
+
     def test_worker_reuses_snapshot_renderers_when_live_factory_changes(self):
         """运行中即使渲染器工厂换了版本，worker 也只使用快照里的实例。"""
         rows = self.rows(3)
