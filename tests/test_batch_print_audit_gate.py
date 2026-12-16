@@ -161,6 +161,58 @@ class TestBatchPrintAuditGate(unittest.TestCase):
 
         renderer.primary_key_audit.assert_called_once_with(app.rows)
 
+    def test_primary_key_problem_rows_are_split_and_exported(self):
+        app = self._app()
+        rows = [
+            {"row": 2, "cz": "C1", "zc": "Z1", "name": "甲"},
+            {"row": 3, "cz": "C2", "zc": "Z1", "name": "乙"},
+            {"row": 4, "cz": "C3", "zc": "Z3", "name": "丙"},
+        ]
+        app.rows = rows
+        template = lt.default_template("60x40")
+        app._current_template = lambda: template
+        audit = {
+            "ok": False, "field_key": "zc", "missing_rows": [],
+            "duplicate_values": {"Z1": [2, 3]},
+            "generated_duplicates": {"Z1": [2, 3]},
+            "entries": [
+                {"row": 2, "cz": "C1", "zc": "Z1", "name": "甲"},
+                {"row": 3, "cz": "C2", "zc": "Z1", "name": "乙"},
+                {"row": 4, "cz": "C3", "zc": "Z3", "name": "丙"},
+            ],
+        }
+        renderer = mock.Mock()
+        renderer.primary_key_audit.return_value = audit
+        app._make_renderer = mock.Mock(return_value=renderer)
+
+        good, records, error = app._split_primary_key_items(rows)
+
+        self.assertEqual(error, "")
+        self.assertEqual([row["row"] for row in good], [4])
+        self.assertEqual([record["row"] for record in records], [2, 3])
+        self.assertIn("二维码主键原值重复「Z1」", records[0]["issues"])
+        self.assertIn("生成主键重复「Z1」", records[0]["issues"])
+
+    def test_primary_key_missing_binding_still_blocks(self):
+        app = self._app()
+        rows = [{"row": 2, "cz": "C1", "zc": "Z1"}]
+        app.rows = rows
+        template = lt.default_template("60x40")
+        template["qr"]["primary_key_field"] = ""
+        app._current_template = lambda: template
+        audit = {"ok": False, "field_key": "", "reason": "未绑定二维码关联主键",
+                 "missing_rows": [], "duplicate_values": {},
+                 "generated_duplicates": {}, "entries": []}
+        renderer = mock.Mock()
+        renderer.primary_key_audit.return_value = audit
+        app._make_renderer = mock.Mock(return_value=renderer)
+
+        good, records, error = app._split_primary_key_items(rows)
+
+        self.assertEqual(good, [])
+        self.assertEqual(records, [])
+        self.assertIn("未绑定二维码关联主键", error)
+
     def test_problem_labels_are_skipped_even_with_saved_override(self):
         app = self._app()
         rows = [
@@ -254,6 +306,46 @@ class TestBatchPrintAuditGate(unittest.TestCase):
         self.assertNotIn("整批已中止", message)
         app.log.assert_any_call(
             "[审核门禁] 请求 3 张，跳过 1 张，实际打印 2 张，跳过行号：第3行")
+
+    def test_start_print_exports_primary_key_problems_and_prints_good_rows(self):
+        template = lt.default_template("60x40")
+        template["qr"]["primary_key_field"] = "zc"
+        app = self._app()
+        rows = [
+            {"row": 2, "cz": "C1", "zc": "Z1", "name": "甲"},
+            {"row": 3, "cz": "C2", "zc": "Z1", "name": "乙"},
+            {"row": 4, "cz": "C3", "zc": "Z3", "name": "丙"},
+        ]
+        app.rows = rows
+        app._print_thread = None
+        app._selected_rows = lambda: rows
+        app._current_template = lambda: template
+        app._make_renderer = lambda current, dpi=None: label_app.LabelRenderer(
+            template=current, dpi=dpi)
+        app._export_primary_key_problem_rows = mock.Mock(
+            return_value={"path": "D:/tmp/清单主键异常行.xlsx", "count": 2})
+        self._audit_current(app)
+        app._layout_audit_results = []
+        app._has_saved_label_override = lambda _row: False
+        app.var_printer = mock.Mock()
+        app.var_printer.get.return_value = "Zebra Test Printer"
+        app.var_guard = mock.Mock()
+        app.cfg = {}
+        app.log = mock.Mock()
+
+        with mock.patch.object(label_app, "save_app_config"), \
+                mock.patch.object(label_app.messagebox,
+                                  "askyesno", return_value=False) as confirm:
+            app.start_print(only_selected=True)
+
+        confirm.assert_called_once()
+        message = confirm.call_args.args[1]
+        self.assertIn("有 2 行二维码主键重复或为空", message)
+        self.assertIn("清单主键异常行.xlsx", message)
+        self.assertIn("实际打印 1 张", message)
+        app._export_primary_key_problem_rows.assert_called_once()
+        records = app._export_primary_key_problem_rows.call_args.args[0]
+        self.assertEqual([r["row"] for r in records], [2, 3])
 
     def test_no_current_audit_does_not_release_any_item(self):
         app = self._app()

@@ -602,8 +602,9 @@ def sanitize_filename_part(text: str) -> str:
     return cleaned or "未命名"
 
 
-def unapproved_export_path(source_path: str, now=None) -> str:
-    """生成不覆盖历史的副本路径：原文件主名 + 标签未审核通过.xlsx，同目录。
+def unapproved_export_path(source_path: str, now=None,
+                           suffix: str = UNAPPROVED_SUFFIX) -> str:
+    """生成不覆盖历史的副本路径：原文件主名 + suffix.xlsx，同目录。
 
     - 基名空闲：直接使用熟悉基名，便于人工查找；
     - 基名已存在：追加 ``_YYYYMMDD-HHMMSS``；同一秒仍冲突再追加 ``_2``、``_3``；
@@ -611,7 +612,7 @@ def unapproved_export_path(source_path: str, now=None) -> str:
     """
     folder = os.path.dirname(os.path.abspath(source_path))
     base = os.path.splitext(os.path.basename(source_path))[0]
-    stem = sanitize_filename_part(base) + UNAPPROVED_SUFFIX
+    stem = sanitize_filename_part(base) + sanitize_filename_part(suffix)
     source_abs = os.path.abspath(source_path)
 
     def taken(path: str) -> bool:

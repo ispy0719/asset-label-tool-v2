@@ -298,6 +298,10 @@ class ExportFilenameTest(unittest.TestCase):
         # 同一秒内第三次调用仍然可预测，但会继续加序号，绝不覆盖第二个。
         open(second, "wb").close()
         third = ic.unapproved_export_path(source, now=stamp)
+        suffix_path = ic.unapproved_export_path(
+            source, suffix="主键异常行", now=stamp)
+        self.assertTrue(suffix_path.endswith("主键异常行.xlsx"))
+        self.assertNotEqual(suffix_path, first)
         self.assertEqual(
             os.path.basename(third),
             "资产台账标签未审核通过_20261212-223000_2.xlsx")

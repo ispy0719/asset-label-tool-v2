@@ -4381,9 +4381,10 @@ class App(tk.Tk):
                 "请先确认标签显示字段和排版，再点击"
                 "「标签样式全量审核」。")
 
-    def _primary_key_validation_error(self) -> str:
+    def _primary_key_audit(self) -> dict:
+        """按当前模板与全部已载入行做二维码主键唯一性检查（带签名缓存）。"""
         if not self.rows:
-            return ""
+            return {"ok": True}
         signature = (
             self._layout_template_signature(), self.file_path,
             len(self.rows),
@@ -4393,10 +4394,108 @@ class App(tk.Tk):
             self._primary_key_audit_cache = renderer.primary_key_audit(
                 self.rows)
             self._primary_key_audit_sig = signature
-        audit = self._primary_key_audit_cache
+        return self._primary_key_audit_cache or {"ok": True}
+
+    def _primary_key_validation_error(self) -> str:
+        audit = self._primary_key_audit()
         if audit.get("ok"):
             return ""
         return LabelRenderer.primary_key_audit_message(audit)
+
+    @staticmethod
+    def _primary_key_problem_map(audit: dict) -> dict:
+        """汇总每个异常行号对应的问题说明（空值/原值重复/生成主键重复）。"""
+        problems: dict = {}
+
+        def add(row_no, text):
+            try:
+                row_no = int(row_no)
+            except (TypeError, ValueError):
+                return
+            if row_no <= 0:
+                return
+            current = problems.get(row_no)
+            if current and text in current:
+                return
+            problems[row_no] = "；".join(
+                part for part in (current, text) if part)
+
+        for row_no in audit.get("missing_rows") or []:
+            add(row_no, "二维码主键为空")
+        for value, rows in (audit.get("duplicate_values") or {}).items():
+            rows = list(rows or [])
+            where = "、".join(str(r) for r in rows[:8])
+            if len(rows) > 8:
+                where += " 等"
+            text = f"二维码主键原值重复「{value}」（出现在第 {where} 行）"
+            for row_no in rows:
+                add(row_no, text)
+        for key, rows in (audit.get("generated_duplicates") or {}).items():
+            rows = list(rows or [])
+            where = "、".join(str(r) for r in rows[:8])
+            if len(rows) > 8:
+                where += " 等"
+            text = f"生成主键重复「{key}」（出现在第 {where} 行）"
+            for row_no in rows:
+                add(row_no, text)
+        return problems
+
+    def _split_primary_key_items(self, items: list):
+        """按主键校验拆出可打印行与问题行记录。
+
+        返回 ``(合格行, 问题行记录, 阻塞错误)``：
+        - 未绑定主键字段仍返回阻塞错误（这是配置问题，没有可导出的行）；
+        - 主键重复或为空不再阻塞：问题行转成原表样式导出记录，合格行继续。
+        """
+        audit = self._primary_key_audit()
+        if audit.get("ok"):
+            return list(items), [], ""
+        if audit.get("reason"):
+            return [], [], LabelRenderer.primary_key_audit_message(audit)
+        problems = self._primary_key_problem_map(audit)
+        entries = {
+            int(entry.get("row") or 0): entry
+            for entry in audit.get("entries") or []
+            if entry.get("row")}
+        good = [it for it in items if int(it.get("row") or 0) not in problems]
+        records = []
+        # 导出整张表里所有主键异常行（不限于本次选中），便于统一整改。
+        for row_no in sorted(problems):
+            entry = entries.get(row_no) or {}
+            records.append({
+                "row": row_no,
+                "cz": entry.get("cz") or "",
+                "zc": entry.get("zc") or "",
+                "name": entry.get("name") or "",
+                "issues": problems[row_no],
+            })
+        return good, records, ""
+
+    def _export_primary_key_problem_rows(self, records: list) -> dict:
+        """把主键异常行按原始表格样式导出副本；失败只记日志并返回错误。"""
+        if not records:
+            return {}
+        ctx = self._unapproved_export_context()
+        if not ctx:
+            return {"error": "当前表格没有可用的源文件，无法导出主键异常行"}
+        source = ctx["source_path"]
+        try:
+            if not os.path.isfile(source):
+                raise FileNotFoundError(f"源文件不存在：{source}")
+            target = ic.unapproved_export_path(source, suffix="主键异常行")
+            result = ic.export_unapproved_rows_workbook(
+                target, source, ctx.get("sheet_name") or "",
+                int(ctx.get("header_row") or 0), records)
+            if not result.get("count"):
+                return {}
+            path = result.get("path") or target
+            self.log(
+                f"[主键校验] 已导出主键异常行 {result['count']} 行 -> {path}")
+            return {"path": path, "count": result["count"]}
+        except Exception as e:
+            self.log(f"[主键校验] 导出主键异常行失败：{e}（源文件：{source}）")
+            return {"error": str(e) or e.__class__.__name__,
+                    "count": len(records)}
 
     def _has_current_layout_audit(self) -> bool:
         return (self._layout_audit_completed_sig is not None
@@ -4592,11 +4691,30 @@ class App(tk.Tk):
             messagebox.showinfo("没有要打印的", "请先在左侧选中要打印的行。"
                                 if only_selected else "当前筛选结果是空的。")
             return
-        primary_error = self._primary_key_validation_error()
+        items, pk_records, primary_error = self._split_primary_key_items(items)
         if primary_error:
             messagebox.showerror(
                 "二维码主键唯一性校验未通过",
                 primary_error + "\n\n请重新选择唯一主键字段后再打印。",
+                parent=self)
+            return
+        primary_note = ""
+        if pk_records:
+            export_result = self._export_primary_key_problem_rows(pk_records)
+            if export_result.get("path"):
+                primary_note = (
+                    f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过并导出"
+                    f"原表样式副本：\n{export_result['path']}")
+            else:
+                primary_note = (
+                    f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过"
+                    f"（导出问题行失败：{export_result.get('error', '未知原因')}）")
+            self.log(f"[主键校验] {primary_note.replace(chr(10), ' ')}")
+        if not items:
+            messagebox.showwarning(
+                "没有可打印的合格标签",
+                "本次选择的标签全部存在二维码主键重复或为空，没有可打印的标签。"
+                + (f"\n\n{primary_note}" if primary_note else ""),
                 parent=self)
             return
         # 单张与批量走同一门禁：没有当前有效的全量审核，一张也不打印。
@@ -4667,7 +4785,7 @@ class App(tk.Tk):
         if _is_pdf_printer(printer):
             self._print_to_pdf(items, printer, warn, only_selected,
                                requested_count, skipped, approved_overrides,
-                               gate_records, snapshot)
+                               gate_records, snapshot, primary_note)
             return
         skip_note = "版式有问题的标签已按上方行号跳过。" if skipped else ""
         if not messagebox.askyesno(
@@ -4676,7 +4794,8 @@ class App(tk.Tk):
                 f"{template['width_mm']:g}×{template['height_mm']:g}mm 标签。\n"
                 f"模板：{template['name']}\n\n"
                 f"范围：{'当前选中' if only_selected else '全部筛选结果（不只是当前页）'}\n"
-                f"{gate_text}\n\n"
+                + (f"{primary_note}\n" if primary_note else "")
+                + f"{gate_text}\n\n"
                 f"打印前会逐张校验二维码，无法完整解码的标签只跳过该张。{skip_note}"
                 f"{warn}\n\n"
                 f"确认开始？"):
@@ -4701,7 +4820,7 @@ class App(tk.Tk):
 
     def _print_to_pdf(self, items, printer, warn, only_selected,
                       requested=None, skipped=(), approved_overrides=0,
-                      unapproved=(), snapshot=None):
+                      unapproved=(), snapshot=None, primary_note=""):
         """PDF 虚拟打印机不能接收 ZPL RAW 数据，改为直接生成标准 PDF。"""
         requested = len(items) if requested is None else requested
         skipped = list(skipped)
@@ -4724,7 +4843,8 @@ class App(tk.Tk):
                 f"当前选择的是【{printer}】。\n"
                 "该虚拟打印机不能直接接收 ZPL，程序将生成真正的 PDF 文件。\n\n"
                 f"范围：{'当前选中' if only_selected else '全部筛选结果'}\n"
-                f"{pdf_gate_text}"
+                + (f"{primary_note}\n" if primary_note else "")
+                + f"{pdf_gate_text}"
                 f"{warn}\n\n确认生成？"):
             return
         self._stop_flag.clear()
@@ -5227,13 +5347,24 @@ class App(tk.Tk):
         if not items:
             messagebox.showinfo("没有内容", "当前筛选结果是空的。")
             return
-        primary_error = self._primary_key_validation_error()
+        items, pk_records, primary_error = self._split_primary_key_items(items)
         if primary_error:
             messagebox.showerror(
                 "二维码主键唯一性校验未通过",
                 primary_error + "\n\n请重新选择唯一主键字段后再导出。",
                 parent=self)
             return
+        if pk_records:
+            export_result = self._export_primary_key_problem_rows(pk_records)
+            note = (f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过并导出"
+                    f"原表样式副本：\n{export_result.get('path') or export_result.get('error', '')}")
+            self.log(f"[主键校验] {note.replace(chr(10), ' ')}")
+            if not items:
+                messagebox.showwarning(
+                    "没有可导出的合格标签",
+                    "本次选择的标签全部存在二维码主键重复或为空，没有可导出的标签。"
+                    f"\n\n{note}", parent=self)
+                return
         # PNG 也是标签交付物：与打印共用同一全量审核门禁。
         error = self._batch_print_audit_error()
         if error:

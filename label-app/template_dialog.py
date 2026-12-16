@@ -3476,18 +3476,8 @@ class LabelTemplateDialog(tk.Toplevel):
         if self._loading:
             return
         field_key = self._selected_primary_key_field()
-        if field_key:
-            audit = self._primary_key_audit(field_key)
-            if not audit["ok"]:
-                messagebox.showerror(
-                    "主键不可用",
-                    "该字段不能作为二维码主键：\n\n"
-                    + LabelRenderer.primary_key_audit_message(audit),
-                    parent=self)
-                self.var_primary_key.set(
-                    getattr(self, "_last_primary_key_display",
-                            "（不使用主键）"))
-                return
+        # 主键有重复/空值不再禁止选择：问题行在打印时跳过并按原表样式
+        # 导出，其余合格行照常打印；唯一性提示仍显示在预览说明里。
         self._sync_current()
         template = self._current()
         template["qr"]["primary_key_field"] = field_key
@@ -4900,15 +4890,8 @@ class LabelTemplateDialog(tk.Toplevel):
         self._flush_pending_field_edit()
         self._sync_current()
         template = self._current()
-        primary_field = self._selected_primary_key_field()
-        if primary_field:
-            audit = self._primary_key_audit(primary_field)
-            if not audit["ok"]:
-                messagebox.showerror(
-                    "主键唯一性校验未通过",
-                    LabelRenderer.primary_key_audit_message(audit),
-                    parent=self)
-                return
+        # 主键唯一性不阻止保存模板：重复/空值行在打印时跳过并导出原表样式
+        # 副本，合格行可继续打印；模板设置里已有唯一性预览提示。
         template["revision"] = int(template.get("revision") or 1) + 1
         template["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.config_data["templates"] = [
