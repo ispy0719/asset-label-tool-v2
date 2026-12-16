@@ -374,6 +374,74 @@ class LabelRenderer:
         }
 
     @staticmethod
+    def primary_key_problem_records(audit: dict) -> list:
+        """把主键校验结果转成可直接导出的问题行记录。
+
+        每行含 ``row/cz/zc/name/issues``；``issues`` 即「问题分析」列内容，
+        说明该行资产为什么不能生成标签（主键为空/原值重复/生成主键重复）。
+        """
+        problems: dict = {}
+
+        def add(row_no, text):
+            try:
+                row_no = int(row_no)
+            except (TypeError, ValueError):
+                return
+            if row_no <= 0:
+                return
+            current = problems.get(row_no)
+            if current and text in current:
+                return
+            problems[row_no] = "；".join(
+                part for part in (current, text) if part)
+
+        entries = {
+            int(entry.get("row") or 0): entry
+            for entry in audit.get("entries") or []
+            if entry.get("row")}
+        field_label = ""
+        for entry in entries.values():
+            field_label = str(entry.get("field_label") or "").strip()
+            if field_label:
+                break
+        if not field_label:
+            field_label = str(audit.get("field_key") or "主键")
+
+        for row_no in audit.get("missing_rows") or []:
+            add(row_no,
+                f"二维码主键（{field_label}）为空，无法生成唯一二维码主键，"
+                "不能生成标签")
+        for value, rows in (audit.get("duplicate_values") or {}).items():
+            rows = list(rows or [])
+            where = "、".join(str(r) for r in rows[:8])
+            if len(rows) > 8:
+                where += " 等"
+            text = (f"二维码主键原值重复「{value}」"
+                    f"（出现在第 {where} 行），主键不唯一，不能生成标签")
+            for row_no in rows:
+                add(row_no, text)
+        for key, rows in (audit.get("generated_duplicates") or {}).items():
+            rows = list(rows or [])
+            where = "、".join(str(r) for r in rows[:8])
+            if len(rows) > 8:
+                where += " 等"
+            text = (f"生成主键重复「{key}」"
+                    f"（出现在第 {where} 行），主键不唯一，不能生成标签")
+            for row_no in rows:
+                add(row_no, text)
+        records = []
+        for row_no in sorted(problems):
+            entry = entries.get(row_no) or {}
+            records.append({
+                "row": row_no,
+                "cz": entry.get("cz") or "",
+                "zc": entry.get("zc") or "",
+                "name": entry.get("name") or "",
+                "issues": problems[row_no],
+            })
+        return records
+
+    @staticmethod
     def primary_key_audit_message(audit: dict) -> str:
         if audit.get("ok"):
             return ""

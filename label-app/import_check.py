@@ -767,3 +767,67 @@ def export_unapproved_rows_workbook(output_path: str, source_path: str,
     _add_unapproved_map_sheet(wb, rows)
     wb.save(output_path)
     return {"path": os.path.abspath(output_path), "count": len(rows)}
+
+PROBLEM_ANALYSIS_HEADER = "问题分析"
+
+
+def export_problem_rows_with_analysis_workbook(
+        output_path: str, source_path: str, sheet_name: str, header_row: int,
+        problem_rows: list, analysis_header: str = PROBLEM_ANALYSIS_HEADER
+) -> dict:
+    """导出问题数据：保留原表模板/样式，只留问题行并追加「问题分析」列。
+
+    与 ``export_unapproved_rows_workbook`` 不同：不新增「原始行号对照」表，
+    而是在原表最后一个字段后新增一列，填写每行资产不能生成标签的原因。
+    返回 ``{'path': 绝对路径, 'count': 行数}``；没有可导出行时 count=0。
+    """
+    from copy import copy as _copy
+    from openpyxl.styles import Alignment
+    from openpyxl.utils import get_column_letter
+
+    if os.path.splitext(output_path)[1].lower() != ".xlsx":
+        raise ValueError("问题数据表格必须保存为 .xlsx 文件。")
+    if os.path.abspath(output_path) == os.path.abspath(source_path):
+        raise ValueError("导出文件不能覆盖原始文件，请换一个文件名。")
+    if os.path.exists(output_path):
+        raise ValueError("目标文件已存在，为避免覆盖历史记录请换一个文件名。")
+    rows = _normalize_unapproved_rows(problem_rows)
+    if not rows or not str(analysis_header or "").strip():
+        return {"path": "", "count": 0}
+    header_row = int(header_row or 0)
+    if not 1 <= header_row < 1048576:
+        raise ValueError(f"表头行无效：{header_row}")
+
+    wb, ws = _load_full_workbook(source_path, sheet_name)
+    if header_row > ws.max_row:
+        raise ValueError(f"表头行 {header_row} 超出工作表范围。")
+    header_columns(ws, header_row)                 # 表头不合法直接抛错
+    end_row = data_region_end(ws, header_row)
+    rows = [row for row in rows if header_row < row["row"] <= end_row]
+    if not rows:
+        return {"path": "", "count": 0}
+    _filter_data_rows(ws, header_row, [r["row"] for r in rows],
+                      data_end=end_row)
+    if os.path.splitext(source_path)[1].lower() == ".csv":
+        _fit_column_widths(ws)
+
+    # 在原表最后一列后追加「问题分析」列，表头/单元格样式沿用原表。
+    analysis_col = ws.max_column + 1
+    header_cell = ws.cell(row=header_row, column=analysis_col,
+                          value=str(analysis_header).strip())
+    prev_header = ws.cell(row=header_row, column=analysis_col - 1)
+    if prev_header.has_style:
+        header_cell._style = _copy(prev_header._style)
+    header_cell.alignment = Alignment(
+        horizontal="center", vertical="center", wrap_text=True)
+    for offset, row in enumerate(rows, 1):
+        excel_row = header_row + offset
+        cell = ws.cell(row=excel_row, column=analysis_col,
+                       value=row["issues"])
+        prev_cell = ws.cell(row=excel_row, column=analysis_col - 1)
+        if prev_cell.has_style:
+            cell._style = _copy(prev_cell._style)
+        cell.alignment = Alignment(vertical="top", wrap_text=True)
+    ws.column_dimensions[get_column_letter(analysis_col)].width = 60
+    wb.save(output_path)
+    return {"path": os.path.abspath(output_path), "count": len(rows)}

@@ -49,6 +49,7 @@ import pinyin as py                                                  # noqa: E40
 import frozen_tree as ft                                             # noqa: E402
 import label_template as lt                                          # noqa: E402
 from template_dialog import LabelTemplateDialog                      # noqa: E402
+from primary_key_dialog import show_primary_key_problem_dialog       # noqa: E402
 from label_audit import audit_rows as audit_label_layouts              # noqa: E402
 from label_audit import has_logo_conflict, problem_text             # noqa: E402
 from layout_audit_dialog import LayoutAuditDialog                    # noqa: E402
@@ -2644,7 +2645,8 @@ class App(tk.Tk):
                 available_fields=self._available_label_fields(),
                 sample_row=sample, auto_layout=auto_layout,
                 all_rows=self.rows, source_path=self.file_path,
-                sheet_name=self.meta.get("sheet", ""))
+                sheet_name=self.meta.get("sheet", ""),
+                header_row=int(self.meta.get("header_row") or 0))
         except Exception:
             self.btn_layout_audit.configure(state=prior_audit_state)
             raise
@@ -4402,44 +4404,6 @@ class App(tk.Tk):
             return ""
         return LabelRenderer.primary_key_audit_message(audit)
 
-    @staticmethod
-    def _primary_key_problem_map(audit: dict) -> dict:
-        """汇总每个异常行号对应的问题说明（空值/原值重复/生成主键重复）。"""
-        problems: dict = {}
-
-        def add(row_no, text):
-            try:
-                row_no = int(row_no)
-            except (TypeError, ValueError):
-                return
-            if row_no <= 0:
-                return
-            current = problems.get(row_no)
-            if current and text in current:
-                return
-            problems[row_no] = "；".join(
-                part for part in (current, text) if part)
-
-        for row_no in audit.get("missing_rows") or []:
-            add(row_no, "二维码主键为空")
-        for value, rows in (audit.get("duplicate_values") or {}).items():
-            rows = list(rows or [])
-            where = "、".join(str(r) for r in rows[:8])
-            if len(rows) > 8:
-                where += " 等"
-            text = f"二维码主键原值重复「{value}」（出现在第 {where} 行）"
-            for row_no in rows:
-                add(row_no, text)
-        for key, rows in (audit.get("generated_duplicates") or {}).items():
-            rows = list(rows or [])
-            where = "、".join(str(r) for r in rows[:8])
-            if len(rows) > 8:
-                where += " 等"
-            text = f"生成主键重复「{key}」（出现在第 {where} 行）"
-            for row_no in rows:
-                add(row_no, text)
-        return problems
-
     def _split_primary_key_items(self, items: list):
         """按主键校验拆出可打印行与问题行记录。
 
@@ -4452,23 +4416,9 @@ class App(tk.Tk):
             return list(items), [], ""
         if audit.get("reason"):
             return [], [], LabelRenderer.primary_key_audit_message(audit)
-        problems = self._primary_key_problem_map(audit)
-        entries = {
-            int(entry.get("row") or 0): entry
-            for entry in audit.get("entries") or []
-            if entry.get("row")}
-        good = [it for it in items if int(it.get("row") or 0) not in problems]
-        records = []
-        # 导出整张表里所有主键异常行（不限于本次选中），便于统一整改。
-        for row_no in sorted(problems):
-            entry = entries.get(row_no) or {}
-            records.append({
-                "row": row_no,
-                "cz": entry.get("cz") or "",
-                "zc": entry.get("zc") or "",
-                "name": entry.get("name") or "",
-                "issues": problems[row_no],
-            })
+        records = LabelRenderer.primary_key_problem_records(audit)
+        bad_rows = {int(record["row"]) for record in records}
+        good = [it for it in items if int(it.get("row") or 0) not in bad_rows]
         return good, records, ""
 
     def _export_primary_key_problem_rows(self, records: list) -> dict:
@@ -4482,18 +4432,19 @@ class App(tk.Tk):
         try:
             if not os.path.isfile(source):
                 raise FileNotFoundError(f"源文件不存在：{source}")
-            target = ic.unapproved_export_path(source, suffix="主键异常行")
-            result = ic.export_unapproved_rows_workbook(
+            target = ic.unapproved_export_path(source, suffix="问题数据")
+            result = ic.export_problem_rows_with_analysis_workbook(
                 target, source, ctx.get("sheet_name") or "",
                 int(ctx.get("header_row") or 0), records)
             if not result.get("count"):
                 return {}
             path = result.get("path") or target
             self.log(
-                f"[主键校验] 已导出主键异常行 {result['count']} 行 -> {path}")
+                f"[主键校验] 已导出问题数据 {result['count']} 行"
+                f"（含「问题分析」列）-> {path}")
             return {"path": path, "count": result["count"]}
         except Exception as e:
-            self.log(f"[主键校验] 导出主键异常行失败：{e}（源文件：{source}）")
+            self.log(f"[主键校验] 导出问题数据失败：{e}（源文件：{source}）")
             return {"error": str(e) or e.__class__.__name__,
                     "count": len(records)}
 
@@ -4700,16 +4651,25 @@ class App(tk.Tk):
             return
         primary_note = ""
         if pk_records:
-            export_result = self._export_primary_key_problem_rows(pk_records)
-            if export_result.get("path"):
-                primary_note = (
-                    f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过并导出"
-                    f"原表样式副本：\n{export_result['path']}")
-            else:
-                primary_note = (
-                    f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过"
-                    f"（导出问题行失败：{export_result.get('error', '未知原因')}）")
-            self.log(f"[主键校验] {primary_note.replace(chr(10), ' ')}")
+            export_info = {}
+
+            def export_problem_rows():
+                outcome = self._export_primary_key_problem_rows(pk_records)
+                if outcome.get("path"):
+                    export_info["path"] = outcome["path"]
+                return outcome
+
+            choice = show_primary_key_problem_dialog(
+                self, LabelRenderer.primary_key_audit_message(
+                    self._primary_key_audit()), export_problem_rows)
+            if choice != "continue":
+                return
+            primary_note = (
+                f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过"
+                "（问题数据未生成标签）")
+            if export_info.get("path"):
+                primary_note += f"；问题数据已导出：{export_info['path']}"
+            self.log(f"[主键校验] {primary_note}")
         if not items:
             messagebox.showwarning(
                 "没有可打印的合格标签",
@@ -5355,15 +5315,19 @@ class App(tk.Tk):
                 parent=self)
             return
         if pk_records:
-            export_result = self._export_primary_key_problem_rows(pk_records)
-            note = (f"有 {len(pk_records)} 行二维码主键重复或为空，已跳过并导出"
-                    f"原表样式副本：\n{export_result.get('path') or export_result.get('error', '')}")
-            self.log(f"[主键校验] {note.replace(chr(10), ' ')}")
+            choice = show_primary_key_problem_dialog(
+                self, LabelRenderer.primary_key_audit_message(
+                    self._primary_key_audit()),
+                lambda: self._export_primary_key_problem_rows(pk_records))
+            if choice != "continue":
+                return
+            self.log(f"[主键校验] 有 {len(pk_records)} 行二维码主键重复或为空，"
+                     "已跳过（问题数据未导出 PNG）")
             if not items:
                 messagebox.showwarning(
                     "没有可导出的合格标签",
-                    "本次选择的标签全部存在二维码主键重复或为空，没有可导出的标签。"
-                    f"\n\n{note}", parent=self)
+                    "本次选择的标签全部存在二维码主键重复或为空，"
+                    "没有可导出的标签。", parent=self)
                 return
         # PNG 也是标签交付物：与打印共用同一全量审核门禁。
         error = self._batch_print_audit_error()

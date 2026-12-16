@@ -93,6 +93,44 @@ def problem(row: int, issues: str = "型号折行溢出") -> dict:
     return data
 
 
+class ProblemAnalysisExportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="problem_analysis_")
+        self.source = os.path.join(self.tmp, "资产台账.xlsx")
+        build_styled_xlsx(self.source)
+        self.target = ic.unapproved_export_path(self.source, suffix="问题数据")
+
+    def test_adds_problem_analysis_column_on_original_template(self):
+        from openpyxl import load_workbook
+        records = [
+            problem(5, "二维码主键（资产编号）原值「Z002」重复，不能生成标签"),
+            problem(7, "二维码主键（资产编号）为空，不能生成标签"),
+        ]
+        result = ic.export_problem_rows_with_analysis_workbook(
+            self.target, self.source, "资产台账", 3, records)
+
+        self.assertEqual(result["count"], 2)
+        self.assertTrue(self.target.endswith("问题数据.xlsx"))
+        wb = load_workbook(self.target)
+        # 原表结构保留，不额外新增对照表
+        self.assertEqual(wb.sheetnames, ["资产台账", "历史数据"])
+        ws = wb["资产台账"]
+        self.assertEqual(ws.cell(3, 1).value, "资产名称")
+        self.assertEqual(ws.cell(3, 5).value, "问题分析")
+        self.assertTrue(ws.cell(3, 5).font.bold)
+        self.assertEqual(ws.cell(4, 1).value, "显示器B")   # 原第 5 行
+        self.assertEqual(ws.cell(5, 1).value, "投影仪D")   # 原第 7 行
+        self.assertIn("原值「Z002」重复", ws.cell(4, 5).value)
+        self.assertIn("为空", ws.cell(5, 5).value)
+        self.assertEqual(ws.column_dimensions["A"].width, 26)
+        self.assertIn("A1:D1", [str(rng) for rng in ws.merged_cells.ranges])
+
+        # 原文件不受影响
+        original = load_workbook(self.source)
+        self.assertEqual(original["资产台账"].max_row, 7)
+        self.assertIsNone(original["资产台账"].cell(3, 5).value)
+
+
 class ExportWorkbookTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="unapproved_export_")

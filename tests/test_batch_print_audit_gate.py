@@ -333,19 +333,59 @@ class TestBatchPrintAuditGate(unittest.TestCase):
         app.cfg = {}
         app.log = mock.Mock()
 
-        with mock.patch.object(label_app, "save_app_config"), \
+        with mock.patch.object(
+                label_app, "show_primary_key_problem_dialog",
+                return_value="continue") as primary_dialog, \
+                mock.patch.object(label_app, "save_app_config"), \
                 mock.patch.object(label_app.messagebox,
                                   "askyesno", return_value=False) as confirm:
             app.start_print(only_selected=True)
 
+        primary_dialog.assert_called_once()
+        self.assertIn("重复原值", primary_dialog.call_args.args[1])
         confirm.assert_called_once()
         message = confirm.call_args.args[1]
-        self.assertIn("有 2 行二维码主键重复或为空", message)
-        self.assertIn("清单主键异常行.xlsx", message)
+        self.assertIn("有 2 行二维码主键重复或为空，已跳过", message)
         self.assertIn("实际打印 1 张", message)
-        app._export_primary_key_problem_rows.assert_called_once()
-        records = app._export_primary_key_problem_rows.call_args.args[0]
-        self.assertEqual([r["row"] for r in records], [2, 3])
+        # 用户未点导出时，不自动导出；导出由弹窗里的按钮触发
+        app._export_primary_key_problem_rows.assert_not_called()
+
+    def test_start_print_primary_key_back_aborts(self):
+        template = lt.default_template("60x40")
+        template["qr"]["primary_key_field"] = "zc"
+        app = self._app()
+        rows = [
+            {"row": 2, "cz": "C1", "zc": "Z1", "name": "甲"},
+            {"row": 3, "cz": "C2", "zc": "Z1", "name": "乙"},
+            {"row": 4, "cz": "C3", "zc": "Z3", "name": "丙"},
+        ]
+        app.rows = rows
+        app._print_thread = None
+        app._selected_rows = lambda: rows
+        app._current_template = lambda: template
+        app._make_renderer = lambda current, dpi=None: label_app.LabelRenderer(
+            template=current, dpi=dpi)
+        app._export_primary_key_problem_rows = mock.Mock()
+        self._audit_current(app)
+        app._layout_audit_results = []
+        app._has_saved_label_override = lambda _row: False
+        app.var_printer = mock.Mock()
+        app.var_printer.get.return_value = "Zebra Test Printer"
+        app.var_guard = mock.Mock()
+        app.cfg = {}
+        app.log = mock.Mock()
+
+        with mock.patch.object(
+                label_app, "show_primary_key_problem_dialog",
+                return_value="back") as primary_dialog, \
+                mock.patch.object(label_app, "save_app_config"), \
+                mock.patch.object(label_app.messagebox,
+                                  "askyesno") as confirm:
+            app.start_print(only_selected=True)
+
+        primary_dialog.assert_called_once()
+        confirm.assert_not_called()
+        app._export_primary_key_problem_rows.assert_not_called()
 
     def test_no_current_audit_does_not_release_any_item(self):
         app = self._app()

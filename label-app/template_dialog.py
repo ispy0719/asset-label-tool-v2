@@ -17,6 +17,8 @@ from PIL import Image, ImageDraw, ImageTk
 from label_renderer import LabelRenderer, qr_payload_stats
 import label_template as lt
 from label_audit import problem_text
+from primary_key_dialog import show_primary_key_problem_dialog
+import import_check as ic
 from ui_tooltip import attach_interactive_tooltips, attach_tooltip
 import ui_controls
 import ui_theme
@@ -361,7 +363,8 @@ class LabelTemplateDialog(tk.Toplevel):
                  auto_layout: bool = False,
                  all_rows: list | None = None,
                  source_path: str = "",
-                 sheet_name: str = ""):
+                 sheet_name: str = "",
+                 header_row: int = 0):
         super().__init__(master)
         ui_theme.apply_theme(self)
         self.title("标签尺寸与模板配置")
@@ -377,6 +380,7 @@ class LabelTemplateDialog(tk.Toplevel):
             self.primary_rows = [dict(self.sample_row)]
         self.source_path = str(source_path or "")
         self.sheet_name = str(sheet_name or "")
+        self.header_row = int(header_row or 0)
         self.active_id = active_id or self.config_data["active_template_id"]
         self.result_config = None
         self._loading = False
@@ -4890,8 +4894,29 @@ class LabelTemplateDialog(tk.Toplevel):
         self._flush_pending_field_edit()
         self._sync_current()
         template = self._current()
-        # 主键唯一性不阻止保存模板：重复/空值行在打印时跳过并导出原表样式
-        # 副本，合格行可继续打印；模板设置里已有唯一性预览提示。
+        primary_field = self._selected_primary_key_field()
+        if primary_field:
+            audit = self._primary_key_audit(primary_field)
+            if not audit["ok"]:
+                records = LabelRenderer.primary_key_problem_records(audit)
+
+                def export_problem_rows():
+                    if not self.source_path \
+                            or not os.path.isfile(self.source_path):
+                        return {"error": "当前没有可导出的源表格文件"}
+                    if self.header_row < 1:
+                        return {"error": "缺少表头行信息，无法导出问题数据"}
+                    target = ic.unapproved_export_path(
+                        self.source_path, suffix="问题数据")
+                    return ic.export_problem_rows_with_analysis_workbook(
+                        target, self.source_path, self.sheet_name,
+                        self.header_row, records)
+
+                choice = show_primary_key_problem_dialog(
+                    self, LabelRenderer.primary_key_audit_message(audit),
+                    export_problem_rows)
+                if choice != "continue":
+                    return
         template["revision"] = int(template.get("revision") or 1) + 1
         template["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.config_data["templates"] = [
