@@ -228,6 +228,54 @@ class TestSessionPersistence(unittest.TestCase):
         finally:
             release.set()
 
+    def test_restore_keeps_saved_template_layout_and_table_settings(self):
+        # 磁盘上保存的模板：用户拖动坐标、字号、二维码自由位置
+        cfg, _ = self.appmod.lt.load_config(
+            self.appmod.TEMPLATE_CONFIG_PATH)
+        active_id = cfg["active_template_id"]
+        tpl = next(t for t in cfg["templates"] if t["id"] == active_id)
+        tpl["free_layout"] = True
+        dept = next(f for f in tpl["fields"] if f["key"] == "dept")
+        dept["label_box"]["x_mm"] = 7.77
+        dept["label_box"]["y_mm"] = 8.88
+        dept["font_mm"] = 3.3
+        tpl["qr"].update({"position": "custom", "x_mm": 33.3, "y_mm": 4.4})
+        self.appmod.lt.save_config(self.appmod.TEMPLATE_CONFIG_PATH, cfg)
+
+        app = self._new_app()
+        app.load_file(self.x1, sheet="Sheet1", header_row=1, skip_rows=0)
+        # 模拟用户在模板编辑器里保存后的状态（运行时与磁盘一致）
+        cfg, _ = self.appmod.lt.load_config(
+            self.appmod.TEMPLATE_CONFIG_PATH)
+        app.template_cfg = cfg
+        app.active_template = self.appmod.lt.get_template(cfg, active_id)
+        _pump(app, 0.3)
+        app.tree.toggle_freeze("dept")
+        app.tree.begin_column_drag("dept", app.tree.display_widths()["dept"], 200)
+        app.tree.drag_column(260)
+        app.tree.end_column_drag(260)
+        expected_width = app.tree.display_widths()["dept"]
+        app._toggle_filters()
+        self.assertTrue(app._filter_collapsed)
+        _pump(app, 0.8)
+        app._on_app_close()
+        _pump(app, 0.1)
+
+        app2 = self._new_app()
+        self._restore(app2)
+        tpl2 = app2._current_template()
+        dept2 = next(f for f in tpl2["fields"] if f["key"] == "dept")
+        self.assertAlmostEqual(dept2["label_box"]["x_mm"], 7.77)
+        self.assertAlmostEqual(dept2["label_box"]["y_mm"], 8.88)
+        self.assertAlmostEqual(dept2["font_mm"], 3.3)
+        self.assertEqual(tpl2["qr"]["position"], "custom")
+        self.assertAlmostEqual(tpl2["qr"]["x_mm"], 33.3)
+        self.assertAlmostEqual(tpl2["qr"]["y_mm"], 4.4)
+        self.assertIn("dept", app2.tree.frozen_columns())
+        self.assertEqual(app2.tree.display_widths()["dept"], expected_width)
+        self.assertTrue(app2._filter_collapsed)
+        self.assertEqual(app2.btn_collapse.cget("text"), "展开筛选")
+
     def test_missing_file_and_corrupt_session_do_not_block_startup(self):
         with open(self.appmod.SESSION_PATH, "w", encoding="utf-8") as f:
             json.dump({"version": 1, "file": {

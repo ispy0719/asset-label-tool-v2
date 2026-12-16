@@ -99,7 +99,7 @@ VERIFY_DPI = 203                         # 打印前二维码预校验使用的�
 QR_UNREADABLE_REASON = "二维码无法完整解码"  # 单张坏码跳过原因（写入副本/日志）
 ALL_TEXT = "全部"
 PAGE_CHOICES = ("50", "100", "200", "500", "1000")
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.7"
 APP_HOSPITAL = "上海市黄浦区香山中医医院"
 APP_DEPARTMENT = "信息科"
 APP_IDENTITY = f"{APP_HOSPITAL} · {APP_DEPARTMENT} · v{APP_VERSION}"
@@ -2194,7 +2194,9 @@ class App(tk.Tk):
         wrap = ttk.Frame(left)
         wrap.pack(fill="both", expand=True)
         self.tree_wrap = wrap
-        self.tree = ft.FrozenTreeview(wrap, height=9, selectmode="extended")
+        self.tree = ft.FrozenTreeview(
+            wrap, height=9, selectmode="extended",
+            on_layout_change=self._on_table_layout_changed)
         self.tree.pack(fill="both", expand=True)
         self.tree.tag_configure("warn", foreground="#b00020")
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
@@ -2596,9 +2598,10 @@ class App(tk.Tk):
             self._update_template_controls()
             return
         rows = self._selected_rows() or list(self.view)
-        if rows:
+        if rows and self._template_auto_layout_pending:
             template = self._auto_layout_template(template, rows[0])
-            self._store_runtime_template(template)
+            self._template_auto_layout_pending = False
+        self._store_runtime_template(copy.deepcopy(template))
         self.active_template_id = template["id"]
         self.active_template = template
         self.template_cfg["active_template_id"] = template["id"]
@@ -2624,9 +2627,10 @@ class App(tk.Tk):
         if template is None:
             return
         rows = self._selected_rows() or list(self.view)
-        if rows:
+        if rows and self._template_auto_layout_pending:
             template = self._auto_layout_template(template, rows[0])
-            self._store_runtime_template(template)
+            self._template_auto_layout_pending = False
+        self._store_runtime_template(copy.deepcopy(template))
         self.active_template_id = template["id"]
         self.active_template = template
         self.template_cfg["active_template_id"] = template["id"]
@@ -2936,7 +2940,7 @@ class App(tk.Tk):
             self.log(f"[标签样式全量审核] 全部 {total} 张标签版面通过。")
 
     # ------------------------------------------------------ 动态筛选栏 ----
-    def _toggle_filters(self):
+    def _toggle_filters(self, schedule_save: bool = True):
         if self._filter_collapsed:
             self._filter_row.pack(fill="x", pady=(0, 4), before=self._action_row)
             self.btn_collapse.configure(text="收起筛选")
@@ -2946,6 +2950,8 @@ class App(tk.Tk):
             self._filter_row.pack_forget()
             self.btn_collapse.configure(text="展开筛选")
         self._filter_collapsed = not self._filter_collapsed
+        if schedule_save:
+            self._schedule_session_save()
 
     def _on_search_resize(self, _event=None):
         """搜索行宽度变化后决定按钮是否整体换行（不缩小搜索框）。"""
@@ -3448,7 +3454,33 @@ class App(tk.Tk):
             },
             "filters": copy.deepcopy(self.state),
             "search": self.var_search.get() if hasattr(self, "var_search") else "",
+            "table": self._table_layout_state(),
+            "ui": {"filter_collapsed": bool(self._filter_collapsed)},
         }
+
+    def _table_layout_state(self) -> dict:
+        tree = getattr(self, "tree", None)
+        if tree is None or not hasattr(tree, "layout_state"):
+            return {}
+        try:
+            return tree.layout_state()
+        except Exception:
+            return {}
+
+    def _on_table_layout_changed(self):
+        """列宽拖动/冻结列变化后写入会话，重开时恢复。"""
+        self._schedule_session_save()
+
+    def _restore_session_ui(self, session: dict):
+        table = session.get("table")
+        if isinstance(table, dict) and table:
+            try:
+                self.tree.apply_layout_state(table)
+            except Exception:
+                pass
+        collapsed = bool((session.get("ui") or {}).get("filter_collapsed"))
+        if collapsed != bool(self._filter_collapsed):
+            self._toggle_filters(schedule_save=False)
 
     def _save_session_now(self) -> bool:
         if self._session_save_after_id is not None:
@@ -3828,8 +3860,14 @@ class App(tk.Tk):
         # 也不能让上一份文件的全量审核结果继续给打印门禁放行。
         self._reset_layout_audit()
         if self.view:
-            runtime_template = self._auto_layout_template(
-                self._current_template(), self.view[0])
+            if restored:
+                # 恢复上次会话：严格沿用磁盘里保存的模板（含用户拖动坐标、
+                # 二维码位置、字号等），不能按新表重新自动排版，否则重开后
+                # 模板修改会被覆盖掉。
+                runtime_template = copy.deepcopy(self._current_template())
+            else:
+                runtime_template = self._auto_layout_template(
+                    self._current_template(), self.view[0])
             self._store_runtime_template(runtime_template)
             self._template_auto_layout_pending = False
             self._preview_cache.clear()
@@ -5467,6 +5505,7 @@ class App(tk.Tk):
                     if notice:
                         self.log(notice)
                     info = session.get("file") or {}
+                    self._restore_session_ui(session)
                     self._update_task_progress(
                         detail="正在恢复上次的筛选条件、模板与打印设置…")
                     self.status(f"正在恢复上次导入：{os.path.basename(path)}…")

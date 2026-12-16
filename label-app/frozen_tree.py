@@ -258,9 +258,11 @@ class FrozenTreeview(tk.Frame):
     """双 Treeview 冻结表格；对外暴露与 Treeview 同名的常用方法。"""
 
     def __init__(self, master, columns=(), *, height=8, selectmode="browse",
-                 show_hscroll=True, freeze_enabled=True):
+                 show_hscroll=True, freeze_enabled=True,
+                 on_layout_change=None):
         super().__init__(master, background=ui_theme.SUNKEN, bd=0,
                          highlightthickness=0)
+        self._layout_change_cb = on_layout_change
         self._columns: list[Column] = []
         self._frozen: set[str] = set()
         self._base_widths: dict[str, int] = {}
@@ -538,7 +540,44 @@ class FrozenTreeview(tk.Frame):
             self._frozen.add(cid)
         self._rebuild()
         self._restore_state(selection, focus, position)
+        self._notify_layout_change()
         return True
+
+    def layout_state(self) -> dict:
+        """导出用户调整过的列宽与冻结列（按稳定列 id 记录）。"""
+        return {
+            "widths": {str(cid): int(width)
+                       for cid, width in self._base_widths.items()},
+            "frozen": list(self.frozen_columns()),
+        }
+
+    def apply_layout_state(self, state: dict | None):
+        """恢复上次的列宽与冻结列；缺省或非法的项自动忽略。"""
+        state = state if isinstance(state, dict) else {}
+        known = {c.id for c in self._columns}
+        for cid, width in (state.get("widths") or {}).items():
+            try:
+                width = int(width)
+            except (TypeError, ValueError):
+                continue
+            cid = str(cid)
+            if cid in known:
+                self._base_widths[cid] = clamp_width(
+                    width, MIN_COLUMN_WIDTH)
+        if self._freeze_enabled:
+            frozen = {str(c) for c in (state.get("frozen") or [])
+                      if str(c) in known}
+            if frozen != self._frozen:
+                self._frozen = frozen
+        self._rebuild()
+        return True
+
+    def _notify_layout_change(self):
+        if self._layout_change_cb is not None:
+            try:
+                self._layout_change_cb()
+            except Exception:
+                pass
 
     # ------------------------------------------------------------ 行 ----
     def insert(self, parent="", index="end", iid=None, values=(), tags=()):
@@ -866,6 +905,7 @@ class FrozenTreeview(tk.Frame):
             self.drag_column(root_x)
         self._drag = None
         self.configure(cursor="")
+        self._notify_layout_change()
 
     # ------------------------------------------------------------ 其它 ----
     @property
