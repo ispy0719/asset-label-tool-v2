@@ -66,5 +66,24 @@ class TestTemplateKeyboardNudge(unittest.TestCase):
             dialog._nudge_active.assert_called_once()
 
 
+class TestClampMove(unittest.TestCase):
+    def test_normal_position_clamps_to_bounds(self):
+        self.assertEqual(LabelTemplateDialog._clamp_move(10.0, 25.0, 2.0, 20.0),
+                         20.0)
+        self.assertEqual(LabelTemplateDialog._clamp_move(10.0, 0.0, 2.0, 20.0),
+                         2.0)
+
+    def test_already_out_of_bounds_item_is_not_jumped_to_edge(self):
+        # 自动排版后内容本来已略超出安全区，按上键应正常上移 0.2mm，
+        # 而不是被瞬间弹到边界上限压住上一行。
+        self.assertAlmostEqual(
+            LabelTemplateDialog._clamp_move(32.886, 32.686, 2.0, 29.703),
+            32.686)
+        # 继续往下越界时保持在原处，不再继续超出。
+        self.assertAlmostEqual(
+            LabelTemplateDialog._clamp_move(32.886, 33.086, 2.0, 29.703),
+            32.886)
+
+
 if __name__ == "__main__":
     unittest.main()

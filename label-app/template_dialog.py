@@ -1200,6 +1200,19 @@ class LabelTemplateDialog(tk.Toplevel):
         }
 
     @staticmethod
+    def _clamp_move(old: float, new: float,
+                    low: float, high: float) -> float:
+        """移动时的边界夹紧：已越界的元素按当前方向移动时不被瞬间拉回。
+
+        自动排版后的内容可能本来就已经贴近/略微超出安全区，若仍按
+        ``[low, high]`` 硬夹紧，按一次方向键就会把元素从原位置弹到
+        边界上限，压住相邻文字。这里只限制继续往外越界。
+        """
+        low = min(low, old)
+        high = max(high, old)
+        return min(max(new, low), high)
+
+    @staticmethod
     def _clamp_header_position(geo: dict, x: float, y: float) -> tuple:
         """把页眉锚点限制在安全边距内，左右锚点分别按文字宽度换算。"""
         margin, text_w = geo["margin"], geo["text_w"]
@@ -1455,10 +1468,10 @@ class LabelTemplateDialog(tk.Toplevel):
                 region = item["region"]
                 max_x = (max_x_edge - item["width_mm"]
                          if item["left_anchor"] else max_x_edge)
-                x = min(max(item["x"] + dx_mm, margin),
-                        max(margin, max_x))
-                y = min(max(item["y"] + dy_mm, margin),
-                        max(margin, max_y_edge - item["height_mm"]))
+                x = self._clamp_move(item["x"], item["x"] + dx_mm,
+                                     margin, max_x)
+                y = self._clamp_move(item["y"], item["y"] + dy_mm,
+                                     margin, max_y_edge - item["height_mm"])
                 header = template["header"]
                 header[f"{region}_x_mm"] = round(x, 3)
                 header[f"{region}_y_mm"] = round(y, 3)
@@ -1471,10 +1484,10 @@ class LabelTemplateDialog(tk.Toplevel):
             box = field.setdefault(f"{item['role']}_box", {})
             max_x = max_x_edge - item["width_mm"]
             max_y = max_y_edge - item["height_mm"]
-            box["x_mm"] = min(max(item["x"] + dx_mm, margin),
-                              max(margin, max_x))
-            box["y_mm"] = min(max(item["y"] + dy_mm, margin),
-                              max(margin, max_y))
+            box["x_mm"] = self._clamp_move(item["x"], item["x"] + dx_mm,
+                                           margin, max_x)
+            box["y_mm"] = self._clamp_move(item["y"], item["y"] + dy_mm,
+                                           margin, max_y)
         if any(item.get("kind") == "field" for item in state["items"]):
             template["free_layout"] = True
         self._replace_current(template)
@@ -1660,11 +1673,11 @@ class LabelTemplateDialog(tk.Toplevel):
                 height = style["size_mm"] * 1.25
                 left_anchor = target == "hospital"
                 max_x = max_x_edge - width if left_anchor else max_x_edge
-                template["header"][f"{target}_x_mm"] = round(min(
-                    max(x + dx, margin), max(margin, max_x)), 3)
-                template["header"][f"{target}_y_mm"] = round(min(
-                    max(y + dy, margin),
-                    max(margin, max_y_edge - height)), 3)
+                template["header"][f"{target}_x_mm"] = round(
+                    self._clamp_move(x, x + dx, margin, max_x), 3)
+                template["header"][f"{target}_y_mm"] = round(
+                    self._clamp_move(y, y + dy, margin,
+                                     max_y_edge - height), 3)
                 changed = True
                 continue
             if ":" not in target:
@@ -1678,12 +1691,12 @@ class LabelTemplateDialog(tk.Toplevel):
             pixels = component_boxes.get(f"{role}:{key}") or (0, 0, 0, 0)
             width = (pixels[2] - pixels[0]) / renderer.dpi * 25.4
             height = (pixels[3] - pixels[1]) / renderer.dpi * 25.4
-            box["x_mm"] = min(max(float(box.get("x_mm") or 0.0) + dx,
-                                  margin),
-                              max(margin, max_x_edge - width))
-            box["y_mm"] = min(max(float(box.get("y_mm") or 0.0) + dy,
-                                  margin),
-                              max(margin, max_y_edge - height))
+            old_x = float(box.get("x_mm") or 0.0)
+            old_y = float(box.get("y_mm") or 0.0)
+            box["x_mm"] = self._clamp_move(old_x, old_x + dx,
+                                           margin, max_x_edge - width)
+            box["y_mm"] = self._clamp_move(old_y, old_y + dy,
+                                           margin, max_y_edge - height)
             changed = True
         if changed:
             template["free_layout"] = True
