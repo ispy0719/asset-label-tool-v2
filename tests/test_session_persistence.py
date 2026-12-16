@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -137,6 +138,7 @@ class TestSessionPersistence(unittest.TestCase):
         self.assertEqual(app2.var_search.get(), "审计")
         self.assertEqual(len(app2.view), 1)
         self.assertIsNotNone(app2.label_override(app2.rows[0]))
+        self.assertIsNone(app2._task_progress)
         log_text = app2.txt.get("1.0", "end")
         self.assertIn("[恢复]", log_text)
 
@@ -164,6 +166,67 @@ class TestSessionPersistence(unittest.TestCase):
                          os.path.abspath(self.x2))
         self.assertEqual(app3.state.get("owner"), [])
         self.assertEqual(app3.var_search.get(), "")
+
+    def test_restore_shows_progress_and_new_import_cancels_it(self):
+        app = self._new_app()
+        app.load_file(self.x1, sheet="Sheet1", header_row=1, skip_rows=0)
+        self.assertEqual(len(app.rows), 3)
+        app._on_app_close()
+        _pump(app, 0.1)
+
+        app2 = self._new_app()
+        entered = threading.Event()
+        release = threading.Event()
+        real_read = type(app2)._read_import_data
+
+        def slow_read(path, opts):
+            if os.path.abspath(path) == os.path.abspath(self.x1):
+                entered.set()
+                release.wait(8)
+            return real_read(path, opts)
+
+        app2._read_import_data = slow_read
+        try:
+            self.assertTrue(app2.schedule_session_restore(delay=10))
+            end = time.time() + 5
+            while time.time() < end and not entered.is_set():
+                _pump(app2, 0.05)
+            self.assertTrue(entered.is_set(), "恢复线程未启动")
+            _pump(app2, 0.15)
+            self.assertTrue(app2._restore_active)
+            dlg = app2._task_progress
+            self.assertIsNotNone(dlg, "恢复时没有显示进度窗")
+            self.assertEqual(dlg.title(), "恢复上次导入")
+            self.assertEqual(str(dlg.bar.cget("mode")), "indeterminate")
+            self.assertIn("选择 Excel 文件", dlg.var_detail.get())
+            self.assertIn("正在恢复上次导入", app2.lbl_status.cget("text"))
+
+            # 用户改选新文件：恢复被取消，进度窗关闭，迟到结果不再写入界面
+            self.assertTrue(app2._cancel_session_restore("改用新文件"))
+            self.assertFalse(app2._restore_active)
+            self.assertIsNone(app2._task_progress)
+            self.assertIsNone(app2._loading_thread)
+            app2.load_file(self.x2, sheet="Sheet1", header_row=1, skip_rows=0)
+            _pump(app2, 0.3)
+            self.assertEqual(os.path.abspath(app2.file_path),
+                             os.path.abspath(self.x2))
+            self.assertEqual(len(app2.rows), 2)
+
+            release.set()
+            end = time.time() + 4
+            while time.time() < end:
+                _pump(app2, 0.1)
+                if "已停止恢复上次导入的文件" in app2.txt.get("1.0", "end"):
+                    _pump(app2, 0.3)
+                    break
+            self.assertEqual(os.path.abspath(app2.file_path),
+                             os.path.abspath(self.x2))
+            self.assertEqual(len(app2.rows), 2)
+            self.assertIsNone(app2._task_progress)
+            self.assertIn("已停止恢复上次导入的文件",
+                          app2.txt.get("1.0", "end"))
+        finally:
+            release.set()
 
     def test_missing_file_and_corrupt_session_do_not_block_startup(self):
         with open(self.appmod.SESSION_PATH, "w", encoding="utf-8") as f:

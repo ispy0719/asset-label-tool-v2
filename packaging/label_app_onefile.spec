@@ -24,9 +24,9 @@ a = Analysis(
            (os.path.join(APP, "label_icon.png"), "."),
            (os.path.join(APP, "label_icon.ico"), "."),
            (os.path.join(ROOT, "docs",
-                         "资产标签打印工具_使用说明_v1.0.5.html"), "docs"),
+                         "资产标签打印工具_使用说明_v1.0.6.html"), "docs"),
            (os.path.join(ROOT, "docs",
-                         "资产标签打印工具_使用说明_v1.0.5.pdf"), "docs")],
+                         "资产标签打印工具_使用说明_v1.0.6.pdf"), "docs")],
     hiddenimports=[
                    "app", "filter_config", "filter_engine",
                    "filter_layout", "frozen_tree", "import_check",

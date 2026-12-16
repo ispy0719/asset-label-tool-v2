@@ -99,7 +99,7 @@ VERIFY_DPI = 203                         # 打印前二维码预校验使用的�
 QR_UNREADABLE_REASON = "二维码无法完整解码"  # 单张坏码跳过原因（写入副本/日志）
 ALL_TEXT = "全部"
 PAGE_CHOICES = ("50", "100", "200", "500", "1000")
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.0.6"
 APP_HOSPITAL = "上海市黄浦区香山中医医院"
 APP_DEPARTMENT = "信息科"
 APP_IDENTITY = f"{APP_HOSPITAL} · {APP_DEPARTMENT} · v{APP_VERSION}"
@@ -1931,6 +1931,9 @@ class App(tk.Tk):
         self._session_save_after_id = None
         self._session_save_error = None
         self._pending_restore = None
+        self._restore_after_id = None
+        self._restore_token = 0
+        self._restore_active = False
         # 搜索联想
         self._sug = None                 # 候选列表（主窗口内 place，建一次反复用）
         self._sug_lb = None
@@ -3502,6 +3505,10 @@ class App(tk.Tk):
                 pass
         self.destroy()
 
+    RESTORE_HINT = ("正在读取上次导入的 Excel 数据，请稍候…"
+                    "如需改看别的表，直接点「选择 Excel 文件…」，"
+                    "会自动停止恢复并改用新文件。")
+
     def schedule_session_restore(self, delay: int = 120):
         """主入口在没有命令行文件参数时调用：异步恢复上次导入与设置。"""
         session = load_session()
@@ -3511,17 +3518,58 @@ class App(tk.Tk):
         if not path:
             return False
         self._pending_restore = session
+        self._restore_token += 1
+        token = self._restore_token
+        if self._restore_after_id is not None:
+            try:
+                self.after_cancel(self._restore_after_id)
+            except tk.TclError:
+                pass
+            self._restore_after_id = None
         try:
-            self.after(delay, self._start_session_restore)
+            self._restore_after_id = self.after(
+                delay, lambda: self._start_session_restore(token))
         except tk.TclError:
+            self._restore_after_id = None
             return False
         return True
 
-    def _start_session_restore(self):
+    def _cancel_session_restore(self, reason: str = "") -> bool:
+        """停止等待中或正在进行的上次会话恢复；迟到的后台结果按令牌丢弃。"""
+        active = bool(self._restore_active)
+        pending = (self._pending_restore is not None
+                   or self._restore_after_id is not None)
+        if self._restore_after_id is not None:
+            try:
+                self.after_cancel(self._restore_after_id)
+            except tk.TclError:
+                pass
+            self._restore_after_id = None
+        self._pending_restore = None
+        self._restore_token += 1
+        self._restore_active = False
+        if active:
+            # 恢复线程仍在后台读盘也不等了：令牌已作废，结果不会再写入界面。
+            self._loading_thread = None
+            self._close_task_progress()
+        if not (active or pending):
+            return False
+        self.log("[恢复] 已停止恢复上次导入的文件"
+                 + (f"：{reason}" if reason else ""))
+        if active:
+            self.status("已停止恢复上次文件，正在改用新选择的文件")
+        return True
+
+    def _start_session_restore(self, token: int | None = None):
+        self._restore_after_id = None
+        if token is not None and token != self._restore_token:
+            return
         session = self._pending_restore
         self._pending_restore = None
         if not session or self.file_path or getattr(self, "rows", None):
             return
+        if not token:
+            token = self._restore_token
         info = session.get("file") or {}
         path = str(info.get("path") or "")
         if not path or not os.path.isfile(path):
@@ -3531,7 +3579,11 @@ class App(tk.Tk):
             return
         if self._loading_thread and self._loading_thread.is_alive():
             self._pending_restore = session
-            self.after(300, self._start_session_restore)
+            try:
+                self._restore_after_id = self.after(
+                    300, lambda: self._start_session_restore(token))
+            except tk.TclError:
+                self._restore_after_id = None
             return
         opts = self._excel_opts()
         if info.get("sheet"):
@@ -3545,16 +3597,21 @@ class App(tk.Tk):
             opts["skip_rows"] = int(info.get("skip_rows") or 0)
         except (TypeError, ValueError):
             opts["skip_rows"] = 0
-        self.status(f"正在恢复上次导入：{os.path.basename(path)}…")
+        name = os.path.basename(path)
+        self._restore_active = True
+        self._show_task_progress("恢复上次导入",
+                                 f"正在恢复上次导入的文件：{name}…")
+        self._update_task_progress(detail=self.RESTORE_HINT)
+        self.status(f"正在恢复上次导入：{name}…")
 
         def worker():
             try:
                 rows, meta, notice = self._read_import_data(path, opts)
             except Exception as e:
-                self._ui_q.put(("restore_error", (path, str(e))))
+                self._ui_q.put(("restore_error", (token, path, str(e))))
             else:
-                self._ui_q.put(("restore_done",
-                                (session, path, rows, meta, notice)))
+                self._ui_q.put((
+                    "restore_done", (token, session, path, rows, meta, notice)))
 
         self._loading_thread = threading.Thread(target=worker, daemon=True)
         self._loading_thread.start()
@@ -3590,6 +3647,8 @@ class App(tk.Tk):
             self.log(f"[取消] 未导入 {os.path.basename(path)}")
             return
         res = dlg.result
+        # 新文件已确认导入：立刻停止上次会话的恢复，迟到的恢复结果不再写入界面
+        self._cancel_session_restore(f"改用新文件 {os.path.basename(path)}")
         self._load_file_async(path, res)
 
     def _excel_opts(self) -> dict:
@@ -3617,6 +3676,9 @@ class App(tk.Tk):
         return rows, meta, notice
 
     def _load_file_async(self, path: str, result: dict):
+        if self._restore_active:
+            self._cancel_session_restore(
+                f"改用新文件 {os.path.basename(path)}")
         if self._loading_thread and self._loading_thread.is_alive():
             messagebox.showinfo(
                 "正在读取", "上一个 Excel 仍在后台读取，请稍候。", parent=self)
@@ -5396,25 +5458,39 @@ class App(tk.Tk):
                     self._close_task_progress()
                     self._load_fail(path, message)
                 elif kind == "restore_done":
-                    session, path, rows, meta, notice = payload
+                    token, session, path, rows, meta, notice = payload
+                    if not self._restore_active or token != self._restore_token:
+                        # 用户已选新文件取消恢复：迟到的旧结果丢弃，不覆盖新导入
+                        continue
+                    self._restore_active = False
                     self._loading_thread = None
                     if notice:
                         self.log(notice)
                     info = session.get("file") or {}
-                    self.load_file(
-                        path, reset_filters=False,
-                        sheet=info.get("sheet"),
-                        header_row=info.get("header_row"),
-                        skip_rows=info.get("skip_rows"),
-                        exclude_rows=info.get("exclude_rows"),
-                        required_fields=info.get("required_fields"),
-                        preloaded=(rows, meta),
-                        restore_state=session.get("filters"),
-                        restore_search=session.get("search", ""),
-                        restored=True)
+                    self._update_task_progress(
+                        detail="正在恢复上次的筛选条件、模板与打印设置…")
+                    self.status(f"正在恢复上次导入：{os.path.basename(path)}…")
+                    try:
+                        self.load_file(
+                            path, reset_filters=False,
+                            sheet=info.get("sheet"),
+                            header_row=info.get("header_row"),
+                            skip_rows=info.get("skip_rows"),
+                            exclude_rows=info.get("exclude_rows"),
+                            required_fields=info.get("required_fields"),
+                            preloaded=(rows, meta),
+                            restore_state=session.get("filters"),
+                            restore_search=session.get("search", ""),
+                            restored=True)
+                    finally:
+                        self._close_task_progress()
                 elif kind == "restore_error":
-                    path, message = payload
+                    token, path, message = payload
+                    if not self._restore_active or token != self._restore_token:
+                        continue
+                    self._restore_active = False
                     self._loading_thread = None
+                    self._close_task_progress()
                     self.log(f"[恢复] 上次导入的文件恢复失败：{message}")
                     self.status("上次导入的恢复失败，请重新选择 Excel 文件")
                 elif kind == "status":
