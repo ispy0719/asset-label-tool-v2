@@ -6,8 +6,36 @@
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import tkinter as tk
 from tkinter import messagebox, ttk
+
+
+def _open_folder_of(path: str):
+    """打开导出文件所在文件夹（Windows 优先在资源管理器中选中该文件）。"""
+    abs_path = os.path.abspath(path)
+    folder = os.path.dirname(abs_path)
+    if not os.path.isdir(folder):
+        return
+    if os.name == "nt":
+        try:
+            if os.path.exists(abs_path):
+                subprocess.Popen(["explorer", f"/select,{os.path.normpath(abs_path)}"])
+            else:
+                os.startfile(folder)
+            return
+        except Exception:
+            pass
+        try:
+            os.startfile(folder)
+        except Exception:
+            pass
+        return
+    try:
+        subprocess.Popen(["xdg-open", folder])
+    except Exception:
+        pass
 
 
 def show_primary_key_problem_dialog(parent, message: str,
@@ -66,6 +94,7 @@ def show_primary_key_problem_dialog(parent, message: str,
                 f"已导出 {outcome.get('count', 0)} 行问题数据"
                 f"（原表样式，含「问题分析」列）：\n{outcome['path']}",
                 parent=dlg)
+            _open_folder_of(str(outcome["path"]))
 
     buttons = ttk.Frame(body)
     buttons.pack(fill="x", pady=(2, 0))
