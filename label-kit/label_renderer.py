@@ -1356,6 +1356,146 @@ class LabelRenderer:
                     int(round(self.mm(y_mm + y_shift))) + height)
         return out
 
+    def free_code_component_boxes(self, it: dict) -> dict:
+        """自由布局下编号区（财政编号 / 资产编号）的实际占位。
+
+        自由布局渲染编号时按字段字号折行、行高取 ``_field_line_height``；
+        流式布局的 ``_code_layout`` 则会先缩字号。自动排版如果拿流式坐标
+        当自由布局用，长财政编号折成两行后就会压住下面的资产编号。
+        这里按自由布局的真实折行结果计算坐标，供自动排版预留高度。
+        """
+        fields = {field["key"]: field for field in self.template["fields"]}
+        cz_field, zc_field = fields.get("cz"), fields.get("zc")
+        cz_text = self._field_value(it, cz_field) if cz_field else ""
+        zc_text = self._field_value(it, zc_field) if zc_field else ""
+
+        # 与流式编号区一致：有财政编号时它排上面，否则资产编号顶到主标识位。
+        order = []
+        if cz_field and cz_field.get("visible") and (cz_text or (
+                zc_field and zc_field.get("visible"))):
+            order.append(("cz", cz_field, cz_text))
+            if zc_field and zc_field.get("visible") and zc_text:
+                order.append(("zc", zc_field, zc_text))
+        elif zc_field and zc_field.get("visible") and zc_text:
+            order.append(("zc", zc_field, zc_text))
+
+        _body, cursor, _ = self._body_layout(it)
+        qr_box = self.qr_protected_box_mm(it)
+        out = {}
+        y = cursor + 0.35
+        for key, field, text in order:
+            label_sz = float(field.get("label_font_mm") or 1.5)
+            sz = float(field.get("font_mm") or 2.2)
+            value_box = field.get("value_box") or {}
+            family = value_box.get("font_family")
+            line_h = self._field_line_height(sz, value_box)
+            x_mm = self.margin
+            width_mm = max(2.0, self.width_mm - x_mm - self.margin)
+
+            out[f"label:{key}"] = (
+                int(round(self.mm(x_mm))),
+                int(round(self.mm(y))),
+                int(round(self.mm(x_mm + self.wmm(
+                    f"{field['label']}：", label_sz)))),
+                int(round(self.mm(y + label_sz))))
+            y += label_sz + 1.1
+
+            lines, _overflow, y_shift = self._wrap_avoiding_qr(
+                text, sz, x_mm, y, width_mm,
+                int(field.get("max_lines") or 1), line_h, family, qr_box)
+            if lines:
+                width = max(self.wmm(line, sz, family) for line in lines)
+                top = y + y_shift
+                out[f"value:{key}"] = (
+                    int(round(self.mm(x_mm))),
+                    int(round(self.mm(top))),
+                    int(round(self.mm(x_mm))) + max(
+                        1, int(round(self.mm(width)))),
+                    int(round(self.mm(
+                        top + (len(lines) - 1) * line_h + sz))))
+                y = top + len(lines) * line_h
+            y += 0.35
+        return out
+
+    def _text_ink_boxes_mm(self, it: dict) -> list:
+        """返回文字真实墨迹占位 (元素键, x, y, 宽, 高)，单位毫米。
+
+        用字体 getbbox 取墨迹范围而不是拿字号当高度：字号只是字身的
+        名义高度，直接当框会把正常紧挨的两行误判成重叠。
+        """
+        boxes = []
+        unit = 25.4 / self.dpi
+
+        def add(key, x, y, text, size, family=None):
+            if not text:
+                return
+            bbox = self.font(size, family).getbbox(text)
+            if not bbox:
+                return
+            x0, y0, x1, y1 = bbox
+            boxes.append((key, float(x) + x0 * unit, float(y) + y0 * unit,
+                          max(0.01, (x1 - x0) * unit),
+                          max(0.01, (y1 - y0) * unit)))
+
+        header = self.template["header"]
+        if header.get("visible", True):
+            hospital_x, hospital_y, asset_x, asset_y = \
+                self.header_anchors_mm()
+            hospital = self.header_element_style("hospital")
+            asset = self.header_element_style("asset_tag")
+            add("header", hospital_x, hospital_y, self.org,
+                hospital["size_mm"], hospital["family"])
+            asset_w = self.wmm(self.asset_tag, asset["size_mm"],
+                               asset["family"])
+            add("header", asset_x - asset_w, asset_y, self.asset_tag,
+                asset["size_mm"], asset["family"])
+
+        if self.template.get("free_layout"):
+            for part in self._free_layout_parts(it):
+                add(f"{part['role']}:{part['key']}",
+                    part["x_mm"], part["y_mm"], part["text"], part["size"],
+                    part.get("family"))
+        else:
+            body_parts, cursor, _ = self._body_layout(it)
+            for part in body_parts:
+                field = part["field"]
+                family = (field.get("value_box") or {}).get("font_family")
+                for index, line in enumerate(part["lines"]):
+                    x = part["x"] + (part["indent"] if index else 0)
+                    add(f"value:{field['key']}", x,
+                        part["y"] + index * part["line_h"], line,
+                        part["size"], family)
+            qr_size = 0.0
+            if self.template["qr"].get("visible", True):
+                qr_size, _ = self.qr_size_mm(self.qr_payload(it))
+            code_parts, _bottom, _ = self._code_layout(it, cursor, qr_size)
+            for part in code_parts:
+                add(f"{part['role']}:{part['key']}",
+                    part["x"], part["y"], part["text"], part["size"])
+        return boxes
+
+    def _text_overlap_problems(self, it: dict) -> list:
+        """检查文字与文字是否互相压叠（例如编号折行压住下一行）。"""
+        boxes = self._text_ink_boxes_mm(it)
+        problems, seen = [], set()
+        tol = 0.05                      # 小于 0.05mm 的贴边不算重叠
+        for i in range(len(boxes)):
+            ka, ax, ay, aw, ah = boxes[i]
+            for j in range(i + 1, len(boxes)):
+                kb, bx, by, bw, bh = boxes[j]
+                overlap_x = min(ax + aw, bx + bw) - max(ax, bx)
+                overlap_y = min(ay + ah, by + bh) - max(ay, by)
+                if overlap_x <= tol or overlap_y <= tol:
+                    continue
+                # 同一字段的标签和值显示名相同，按“字段对”去重，避免报两遍
+                pair = tuple(sorted((
+                    ka.split(":", 1)[-1], kb.split(":", 1)[-1])))
+                if pair in seen:
+                    continue
+                seen.add(pair)
+                problems.append(("文字重叠", ka, kb))
+        return problems
+
     def render(self, it: dict) -> Image.Image:
         """模板化绘制入口；预览、PNG、PDF、ZPL 均复用此方法。"""
         img = Image.new("RGB", (self.W, self.H), "white")
@@ -1730,6 +1870,9 @@ class LabelRenderer:
                                      round(y, 1)))
             for key in self._qr_text_overlap_keys(it):
                 problems.append(("二维码被文字遮挡", key))
+        # 文字之间的压叠单独检查：原先只查溢出/超界/二维码和 Logo 遮挡，
+        # 编号折行压住下一行这类问题会漏过去。
+        problems.extend(self._text_overlap_problems(it))
         if not (it.get("zc") or "").strip():
             problems.append(("资产编号为空", ""))
         return problems

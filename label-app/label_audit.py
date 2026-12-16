@@ -51,6 +51,13 @@ def problem_text(problem, template: dict | None = None) -> str:
     if not problem:
         return ""
     title = str(problem[0])
+    if title == "文字重叠":
+        names = []
+        for key in problem[1:3]:
+            name = region_label(key, template)
+            if name and name not in names:
+                names.append(name)
+        return f"{title}：{'、'.join(names)}" if names else title
     if title == "Logo遮挡文字":
         keys = [part.strip() for part in str(problem[1]).split("、")
                 if part.strip()]
@@ -71,6 +78,9 @@ def problem_text(problem, template: dict | None = None) -> str:
 def issue_region(problem) -> str:
     """把版面问题文本映射到可高亮的元素键。"""
     text = str(problem[0] if problem else "")
+    if text.startswith("文字重叠"):
+        # 高亮参与重叠的第一个元素（如 value:cz），框住它的实际占位
+        return str(problem[1]) if len(problem) > 1 else "label"
     if text.startswith("二维码"):
         return "qr"
     if text.startswith("Logo"):

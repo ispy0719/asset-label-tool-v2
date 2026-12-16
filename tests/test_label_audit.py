@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.join(ROOT, "label-kit"))
 sys.path.insert(0, os.path.join(ROOT, "label-app"))
 
 import label_template as lt                                      # noqa: E402
-from label_audit import audit_rows, issue_region                  # noqa: E402
+from label_audit import audit_rows, issue_region, problem_text       # noqa: E402
+from label_renderer import LabelRenderer                             # noqa: E402
 import zpl_printer                                                # noqa: E402
 
 ROWS = [
@@ -65,6 +66,53 @@ class TestLabelAudit(unittest.TestCase):
             template_for_row=lambda row: (
                 override if row["row"] == 8 else base))
         self.assertEqual(results, [])
+
+    def test_text_overlap_is_reported_and_mapped(self):
+        """长财政编号在自由布局里折成两行后压住资产编号，审核必须报出来。"""
+        template = lt.normalize_template(lt.default_template("60x40"))
+        template["free_layout"] = True
+        fields = {item["key"]: item for item in template["fields"]}
+        for key in ("dept", "name", "model", "date"):
+            fields[key]["visible"] = False
+        fields["cz"]["label_box"].update({"x_mm": 2.03, "y_mm": 18.12})
+        fields["cz"]["value_box"].update(
+            {"x_mm": 2.03, "y_mm": 20.74, "font_mm": 4.0, "max_lines": 2})
+        fields["zc"]["label_box"].update({"x_mm": 2.03, "y_mm": 24.47})
+        fields["zc"]["value_box"].update(
+            {"x_mm": 2.03, "y_mm": 27.09, "font_mm": 3.0, "max_lines": 2})
+        row = {
+            "row": 4, "dept": "信息科", "name": "数据库存储扩容",
+            "model": "联想：IBM V3700", "date": "2025-11-19",
+            "cz": "310101E78803438219000002",
+            "zc": "06-71-2-9-0306-0059", "raw": {},
+        }
+        problems = LabelRenderer(template=template).layout_audit(row)
+        overlap = [p for p in problems if p[0] == "文字重叠"]
+        self.assertEqual(overlap, [("文字重叠", "value:cz", "value:zc")])
+        self.assertEqual(problem_text(overlap[0], template),
+                         "文字重叠：财政编号、资产编号")
+        self.assertEqual(issue_region(overlap[0]), "value:cz")
+
+    def test_free_code_boxes_reserve_room_for_wrapped_code(self):
+        """自动排版要按自由布局折行算占位，资产编号不能落进编号折行区。"""
+        template = lt.normalize_template(lt.default_template("60x40"))
+        row = {
+            "row": 4, "dept": "信息科", "name": "数据库存储扩容",
+            "model": "联想：IBM V3700", "date": "2025-11-19",
+            "cz": "310101E78803438219000002",
+            "zc": "06-71-2-9-0306-0059", "raw": {},
+        }
+        boxes = LabelRenderer(template=template).free_code_component_boxes(row)
+        self.assertGreaterEqual(boxes["label:zc"][1], boxes["value:cz"][3])
+        self.assertGreaterEqual(boxes["value:zc"][1], boxes["label:zc"][3])
+        # 整块编号区仍在 60×40mm 标签的安全区内（300dpi 下 38mm≈448px）
+        self.assertLessEqual(boxes["value:zc"][3], int(38 / 25.4 * 300) + 1)
+
+    def test_short_code_has_no_text_overlap(self):
+        template = lt.default_template("60x40")
+        row = dict(ROWS[0], cz="C001", zc="Z001")
+        problems = LabelRenderer(template=template).layout_audit(row)
+        self.assertFalse([p for p in problems if p[0] == "文字重叠"])
 
     def test_printer_uses_renderer_for_each_item(self):
         rendered = []

@@ -2466,6 +2466,9 @@ class App(tk.Tk):
         template = lt.normalize_template(template, template.get("preset"))
         renderer = LabelRenderer(template=template)
         components = renderer.component_boxes(row)
+        # 编号区在自由布局里按字号折行，坐标要用自由布局的真实占位，
+        # 否则长财政编号折成两行后会压住下面的资产编号。
+        components.update(renderer.free_code_component_boxes(row))
         for field in template["fields"]:
             if not field.get("visible"):
                 continue
