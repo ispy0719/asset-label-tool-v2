@@ -24,9 +24,9 @@ a = Analysis(
            (os.path.join(APP, "label_icon.png"), "."),
            (os.path.join(APP, "label_icon.ico"), "."),
            (os.path.join(ROOT, "docs",
-                         "资产标签打印工具_使用说明_v1.0.3.html"), "docs"),
+                         "资产标签打印工具_使用说明_v1.0.4.html"), "docs"),
            (os.path.join(ROOT, "docs",
-                         "资产标签打印工具_使用说明_v1.0.3.pdf"), "docs")],
+                         "资产标签打印工具_使用说明_v1.0.4.pdf"), "docs")],
     hiddenimports=[
                    "app", "filter_config", "filter_engine",
                    "filter_layout", "frozen_tree", "import_check",
@@ -44,6 +44,23 @@ a = Analysis(
     ],
     noarchive=False,
 )
+
+# 去掉 PyInstaller 自带、与系统同名的运行库/转发桩：
+#   api-ms-win-*.dll（Windows 10/11 由系统 API Set 提供）
+#   ucrtbase.dll、vcruntime140*.dll（Windows 10/11 系统或 VC++ 运行库自带）
+# 实测在装有 360 的机器上，其主动防御会拦截安装器写入这些系统同名 DLL，
+# 导致 Inno Setup 报 "MoveFile 失败: 错误代码 5"，整包安装回滚；去掉后可正常安装与运行。
+_SYSTEM_DLL_PREFIXES = ("api-ms-win-",)
+_SYSTEM_DLL_NAMES = {"ucrtbase.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
+
+
+def _keep_binary(entry):
+    name = os.path.basename(entry[0]).lower()
+    return (not name.startswith(_SYSTEM_DLL_PREFIXES)
+            and name not in _SYSTEM_DLL_NAMES)
+
+
+a.binaries = [b for b in a.binaries if _keep_binary(b)]
 
 pyz = PYZ(a.pure)
 

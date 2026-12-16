@@ -17,7 +17,7 @@ class TestHelpDialog(unittest.TestCase):
     def test_identity_contains_hospital_department_and_version(self):
         self.assertEqual(app.APP_HOSPITAL, "上海市黄浦区香山中医医院")
         self.assertEqual(app.APP_DEPARTMENT, "信息科")
-        self.assertEqual(app.APP_VERSION, "1.0.3")
+        self.assertEqual(app.APP_VERSION, "1.0.4")
         self.assertIn(app.APP_HOSPITAL, app.APP_IDENTITY)
         self.assertIn(app.APP_DEPARTMENT, app.APP_IDENTITY)
         self.assertIn(f"v{app.APP_VERSION}", app.APP_IDENTITY)
