@@ -16,16 +16,20 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import sys
+import tempfile
 import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "label-app"))
 sys.path.insert(0, os.path.join(ROOT, "label-kit"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import filter_layout as fl                                   # noqa: E402
+from filter_fixture import build_filter_config              # noqa: E402
 
 CONFIG_FILES = [
     os.path.join(ROOT, "label-app", "filter-config.json"),
@@ -63,17 +67,36 @@ class FilterSearchAlignmentTest(unittest.TestCase):
         }
 
     def setUp(self):
+        # 不读写用户真实的 filter-config.json：用固定 18 字段夹具的临时副本。
+        self._tmp_dir = tempfile.mkdtemp(prefix="filter_layout_")
+        self._fixture_path = os.path.join(self._tmp_dir, "filter-config.json")
+        with open(self._fixture_path, "w", encoding="utf-8") as handle:
+            json.dump(build_filter_config(), handle, ensure_ascii=False)
+        self._orig_filter_config_path = self.appmod.FILTER_CONFIG_PATH
+        self.appmod.FILTER_CONFIG_PATH = self._fixture_path
         try:
             self.app = self.appmod.App()
         except Exception as exc:                    # 无显示环境直接跳过
+            self.appmod.FILTER_CONFIG_PATH = self._orig_filter_config_path
+            self._cleanup_tmp()
             raise unittest.SkipTest(f"无法创建主窗口：{exc}")
         self.app.attributes("-topmost", True)
+
+    def _cleanup_tmp(self):
+        try:
+            import shutil
+            shutil.rmtree(self._tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
 
     def tearDown(self):
         try:
             self.app.destroy()
         except Exception:
             pass
+        finally:
+            self.appmod.FILTER_CONFIG_PATH = self._orig_filter_config_path
+            self._cleanup_tmp()
 
     # -- 辅助 --
     def _settle(self, size=None, n=40):

@@ -2,18 +2,17 @@
 """动态筛选栏四列网格布局测试（标签在上、控件在下）。"""
 from __future__ import annotations
 
-import json
 import os
 import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "label-app"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import filter_config as fc  # noqa: E402
 import filter_layout as fl  # noqa: E402
-
-CONFIG_PATH = os.path.join(ROOT, "label-app", "filter-config.json")
+from filter_fixture import build_filter_config  # noqa: E402
 
 EXPECTED_1260 = [
     ("备注", 0, 0), ("待报", 0, 1), ("卡片编号", 0, 2), ("发票日期", 0, 3),
@@ -28,9 +27,7 @@ EXPECTED_1260 = [
 
 
 def visible_fields():
-    with open(CONFIG_PATH, encoding="utf-8") as handle:
-        raw = json.load(handle)
-    return fc.sorted_fields(raw, visible_only=True)
+    return fc.sorted_fields(build_filter_config(), visible_only=True)
 
 
 class TestFilterGridLayout(unittest.TestCase):
