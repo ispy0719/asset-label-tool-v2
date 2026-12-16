@@ -25,6 +25,43 @@ DARKNESS = 16                   # ^MD 浓度：二维码模块密，加浓更实
 SPEED = 3                       # ^PR 速度 ips：慢打更清晰
 
 
+def native_renderer(renderer, dpi: int = DPI, _cache: dict | None = None):
+    """保证渲染器按打印机原生 dpi 出图，返回可直接发送的渲染器。
+
+    LabelRenderer 用于预览/审核时通常是 300dpi；若直接把它画的位图交给
+    ``to_zpl``，^GFA 点阵会按打印机自身 203dpi 落纸，物理尺寸被放大
+    300/203≈1.48 倍，60×40mm 标签就会被裁切。这里按同一份模板重建
+    打印机 dpi 的渲染器（保留单行覆盖模板、机构名与字体），不修改调用方
+    传入的原渲染器。单次打印内按模板签名缓存，上千行不会重复构造。
+    """
+    if renderer is None:
+        return None
+    src_dpi = getattr(renderer, "dpi", None)
+    template = getattr(renderer, "template", None)
+    if src_dpi is None or template is None or int(src_dpi) == int(dpi):
+        return renderer
+    import json
+    try:
+        sig = json.dumps(template, ensure_ascii=False, sort_keys=True,
+                         default=str)
+    except (TypeError, ValueError):
+        sig = str(id(template))
+    key = (sig, int(dpi), getattr(renderer, "org", None),
+           getattr(renderer, "font_path", None))
+    cache = _cache if _cache is not None else {}
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    from label_renderer import LabelRenderer
+    native = LabelRenderer(
+        dpi=dpi,
+        org=getattr(renderer, "org", None),
+        font_path=getattr(renderer, "font_path", None),
+        template=template)
+    cache[key] = native
+    return native
+
+
 def render_at_printer_dpi(items, dpi: int = DPI, org: str = None,
                           template: dict | None = None):
     """按打印机原生 dpi 渲染，返回 [(item, Image)]。
@@ -132,14 +169,18 @@ def print_labels(items, printer: str = DEFAULT_PRINTER, dpi: int = DPI,
     import time
     from label_renderer import LabelRenderer, ORG_DEFAULT, verify as verify_img
 
-    r = renderer or LabelRenderer(
-        dpi=dpi, org=org or ORG_DEFAULT, template=template)
+    native_cache = {}
+    r = (native_renderer(renderer, dpi, native_cache) if renderer is not None
+         else LabelRenderer(dpi=dpi, org=org or ORG_DEFAULT, template=template))
     total = len(items)
     results = []
     for i, it in enumerate(items, 1):
         if should_stop and should_stop():
             break
         item_renderer = renderer_for_item(it) if renderer_for_item else r
+        # 无论调用方传进来的是 300dpi 预览/审核渲染器，还是单行覆盖渲染器，
+        # 真正画 ^GFA 点阵前都统一转成打印机原生 dpi。
+        item_renderer = native_renderer(item_renderer, dpi, native_cache)
         img = item_renderer.render(it)
         v = {}
         if guard:

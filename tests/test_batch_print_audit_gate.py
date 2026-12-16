@@ -373,39 +373,6 @@ class TestBatchPrintAuditGate(unittest.TestCase):
         self.assertTrue(errors)
         self.assertIn("都不合格", errors[0])
 
-    def test_print_sends_at_printer_dpi_not_task_dpi(self):
-        """ZPL 发送必须用打印机 203dpi 渲染器；用 300dpi 图会被放大裁切。"""
-        template = lt.default_template("60x40")
-        row = {"row": 2, "cz": "C1", "zc": "Z1"}
-        app = object.__new__(label_app.App)
-        app._stop_flag = threading.Event()
-        app._ui_q = queue.Queue()
-        app._current_template = lambda: template
-        app._template_for_row = lambda _row: template
-        app._has_saved_label_override = lambda _row: False
-
-        def make_renderer(_template=None, dpi=None):
-            renderer = FakeRenderer()
-            renderer.dpi = int(dpi or template["dpi"])
-            return renderer
-
-        app._make_renderer = make_renderer
-        app._renderer_for_row = lambda *_args: FakeRenderer()
-        snap = worker_snapshot(app, [row])
-        self.assertEqual(snap.dpi, 300)
-        self.assertEqual(snap.low_renderer_for(row).dpi, 203)
-
-        with mock.patch.object(
-                label_app, "verify", return_value={"ok": True}), \
-                mock.patch.object(
-                    label_app, "print_labels",
-                    return_value=[1]) as print_labels:
-            app._print_worker(snap, "test-printer", guard=True)
-
-        kwargs = print_labels.call_args.kwargs
-        self.assertEqual(kwargs["renderer_for_item"](row).dpi, 203)
-        self.assertEqual(kwargs["renderer"].dpi, 203)
-
     def test_print_worker_skips_problem_labels_and_prints_the_rest(self):
         template = lt.default_template("60x40")
         rows = [

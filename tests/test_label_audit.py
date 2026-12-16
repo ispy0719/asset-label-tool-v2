@@ -132,6 +132,25 @@ class TestLabelAudit(unittest.TestCase):
                 renderer_for_item=lambda row: FakeRenderer(row["row"]))
         self.assertEqual(rendered, [5, 8])
 
+    def test_print_labels_rerenders_at_printer_dpi(self):
+        """传入 300dpi 预览/审核渲染器，发送前仍按打印机 203dpi 重画。"""
+        template = lt.default_template("60x40")
+        source = LabelRenderer(template=template, dpi=300)
+        sizes = []
+
+        def fake_zpl(img, *_args, **_kwargs):
+            sizes.append(img.size)
+            return b"x"
+
+        with mock.patch.object(zpl_printer, "send_raw", return_value=1), \
+                mock.patch.object(zpl_printer, "to_zpl", side_effect=fake_zpl):
+            zpl_printer.print_labels(
+                [ROWS[0]], printer="test", guard=False, gap_s=0,
+                renderer=source)
+        # 203dpi 下 60×40mm = 480×320 点；300dpi 的 709×472 不能直接送打
+        self.assertEqual(sizes, [(480, 320)])
+        self.assertEqual(source.dpi, 300)
+
 
 if __name__ == "__main__":
     unittest.main()
